@@ -249,8 +249,14 @@ it. A format regression here is not self-healing.
 **Design: golden corpus, generated pre-flip.**
 
 1. Before the flip, while v1 is still the dependency, generate a corpus of
-   representative values and serialize them through all four surfaces. Commit
-   the bytes as `testdata`.
+   representative values and serialize them through the **three** surfaces the
+   corpora actually anchor: the disk-queue BSON round trip, the Kafka ExtJSON
+   string, and the checkpoint document. Commit the bytes as `testdata`. The
+   fourth surface, the applyOps payload (`oplog/oplog.go:76`, `:297`), has no
+   dedicated golden: both sites marshal through the same `ParsedLog.MarshalBSON`
+   (`oplog/lazy.go:281`, promoted onto `PartialLog`) that the corpus already pins,
+   so it is covered transitively rather than by an anchor of its own. A dedicated
+   applyOps golden, if wanted, belongs to the flip stage.
 2. After the flip, assert (a) v2 decodes every golden losslessly, and (b) **layered
    encoding assertions**: for cases whose documents are all ordered (`bson.D`),
    v2 re-encodes to byte-identical output, for both the disk-queue round trip and
@@ -272,8 +278,10 @@ This avoids keeping v1 in `go.mod` permanently.
 
 **Corpus coverage must include every dangerous field of `ParsedLog`:**
 `Timestamp`; `*Binary` (`ui`); `bson.Raw` (`lsid`, `prevOpTime`); the `omitempty`
-`*int64` fields (`h`, `t`, `txnNumber`) in both nil and non-nil states;
-`bson.M` (`uk`); `bson.D` key ordering; and the 8.0-era `MultiOpType` / `Upsert`.
+`*int64` fields (`h`, `txnNumber`) in both nil and non-nil states, plus `Term`
+(`t`), which is also `*int64` but tagged `bson:"t"` **without** `omitempty`
+(`oplog/oplog.go:29`); `bson.M` (`uk`); `bson.D` key ordering; and the 8.0-era
+`MultiOpType` / `Upsert`.
 Also cover the BSON types the collision matrix and hasher switch on:
 `MinKey`, `MaxKey`, `Decimal128`, `DateTime`, `Regex`, `CodeWithScope`,
 `Undefined`, `ObjectID`.
@@ -347,7 +355,7 @@ Notes that materially affect execution:
 | Item | Status |
 |---|---|
 | BSON byte equivalence v1 ↔ v2 | **Unproven** (A12). L4 is the mechanism that proves it. If the corpus shows a difference, the flip is blocked until a compatibility shim or a format migration is designed. |
-| `SetConnectTimeout(0)` at `common/community_client.go:84` | Semantics of `0` ("no timeout") under v2 **not yet verified**. Must be checked during P1. |
+| `SetConnectTimeout(0)` at `common/community_client.go:84` (baseline line) | **Closed — source-verified (A16).** Each line wraps a dial timeout only when the configured value is non-zero: v1.17.9 guards `if c.config.connectTimeout != 0` at `mongo-driver@v1.17.9/x/mongo/driver/topology/connection.go:201-213`, and v2.10.1 keeps the same guard at `mongo-driver/v2@v2.10.1/x/mongo/driver/topology/pool.go:1224-1233`, with an explicit comment that `connectTimeout=0` means "infinite". So `0` still means "no added dial timeout" after the flip. Scope limit: this is a reading of the two implementations, **not** a live dial experiment. |
 | Reading exported `clientOps` fields (`common/change_stream.go`, `community_client.go`) | v2 keeps the fields examined so far, but the options surface was not diffed exhaustively (A12). Compile + behaviour test at the flip. |
 | `options.Lister` builder change | Expected source-compatible for the 36 options import sites, but unverified per-site. The flip's compile step is the check. |
 | Losing 3.6 / 4.0 / 4.2 users | Accepted decision; mitigated by the v1 branch and the announcement. |

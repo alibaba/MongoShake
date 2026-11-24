@@ -58,14 +58,17 @@ func buildClientOptions(encodedURL, connectMode string, timeout bool, readConcer
 
 	clientOps := options.Client().ApplyURI(encodedURL)
 
+	// tls tlsInsecure + tlsCaFile
 	if sslRootFile != "" {
 		tlsConfig, err := NewChainVerifyingTLSConfig(sslRootFile)
 		if err != nil {
 			return nil, fmt.Errorf("load rootCaFile[%v] failed: %v", sslRootFile, err)
 		}
+
 		clientOps.SetTLSConfig(tlsConfig)
 	}
 
+	// read concern
 	rc, err := readConcernFor(readConcern)
 	if err != nil {
 		return nil, err
@@ -74,10 +77,12 @@ func buildClientOptions(encodedURL, connectMode string, timeout bool, readConcer
 		clientOps.SetReadConcern(rc)
 	}
 
+	// write concern
 	if writeConcern == ReadWriteConcernMajority {
 		clientOps.SetWriteConcern(writeconcern.Majority())
 	}
 
+	// read pref
 	readPreference := readpref.Primary()
 	switch connectMode {
 	case VarMongoConnectModePrimary:
@@ -94,6 +99,7 @@ func buildClientOptions(encodedURL, connectMode string, timeout bool, readConcer
 	}
 	clientOps.SetReadPreference(readPreference)
 
+	// set timeout
 	if !timeout {
 		clientOps.SetConnectTimeout(0)
 	} else {

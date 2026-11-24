@@ -165,6 +165,15 @@ git commit -m "fix: use Timestamp.Compare at the batcher boundary (#948)"
 
 ### Task 2: `DecodeBytes` → `Raw` (P4)
 
+> **Stale snippet — the shipped implementation supersedes it.** The `CurrentDate`
+> guard below (`assert.NotZero(t, ts.T)`) is the pre-review version. Commit `ffea95b`
+> ("test: catch the CurrentDate time.Now fallback via its I=0") replaced it: the
+> fallback hardcodes `I=0` while a live replica set reports `I>=1`, and the test
+> container shares the host clock, so `T` alone cannot discriminate. Shipped
+> `common/raw_result_test.go` reads the server's `operationTime` independently,
+> requires a nonzero `serverI`, and asserts `ts.I` is nonzero (the `T` tolerance is
+> kept). Do not treat the snippet as authoritative.
+
 **Files:**
 - Modify: `common/community_client.go:158`, `:288`, `:301`; `common/db_opertion.go:53`
 - Test: `common/raw_result_test.go` (create)
@@ -576,6 +585,16 @@ git commit -m "refactor: construct the mongo client in one step (#948)"
 
 ### Task 5: ParsedLog golden corpus (L4, part 1)
 
+> **Stale snippet — the shipped implementation supersedes it.** Commits `f7a3520`
+> (initial corpus) and `346b200` ("test: harden driver corpus gate and widen BSON
+> coverage") changed the generator below: shipped `corpusCases` takes `*testing.T`
+> and requires both fixture marshals to succeed; `TestGenerateDriverCorpus` carries a
+> `debug.ReadBuildInfo` guard that refuses to write unless the build links driver v1
+> (a missing v1 dependency after the flip fails too); and `rich_bson_types`
+> additionally covers bool, double, `[]byte`, in-document Binary and Timestamp. The
+> layered `semantic` comparison for multi-key maps is shipped as shown. Goldens were
+> regenerated on v1.17.9; only the `rich_bson_types` bytes changed.
+
 **Files:**
 - Create: `oplog/corpus_gen_test.go`, `oplog/corpus_compat_test.go`
 - Create: `oplog/testdata/driver_corpus/*.bson`, `*.extjson`
@@ -827,6 +846,14 @@ git commit -m "test: pin the ParsedLog BSON and ExtJSON wire format with a v1 go
 ---
 
 ### Task 6: Checkpoint golden corpus (L4, part 2)
+
+> **Stale snippet — the shipped implementation supersedes it.** Commit `9036862`
+> ("test: pin the checkpoint BSON format with a v1 golden corpus") adds a
+> `debug.ReadBuildInfo` driver-v1 guard to `TestGenerateCkptCorpus` that the snippet
+> below lacks. It runs before any `MkdirAll` / `WriteFile`, so a rejected run cannot
+> touch the goldens, and a missing v1 dependency (post-flip) fails too. The shipped
+> decode assertions also state that the goldens are v1 bytes and must not be
+> regenerated to force a pass.
 
 **Files:**
 - Create: `collector/ckpt/corpus_gen_test.go`, `collector/ckpt/corpus_compat_test.go`
