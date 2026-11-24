@@ -1,0 +1,112 @@
+package oplog
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
+)
+
+type corpusCase struct {
+	name string
+	log  ParsedLog
+	// semantic marks a payload containing a multi-key bson.M. Neither driver
+	// line sorts map keys, so its byte order is random even on the same driver;
+	// such cases compare values, not bytes.
+	semantic bool
+}
+
+func corpusDir(t *testing.T) string {
+	t.Helper()
+	return filepath.Join("testdata", "driver_corpus")
+}
+
+func i64(v int64) *int64 { return &v }
+func intp(v int) *int    { return &v }
+
+// corpusCases covers every ParsedLog field whose BSON encoding could differ
+// between driver lines: timestamps, binary, raw subdocuments, omitempty
+// pointers in both states, maps, and the 8.0-era fields.
+func corpusCases() []corpusCase {
+	lsid, _ := bson.Marshal(bson.D{{Key: "id", Value: primitive.Binary{Subtype: 0x04, Data: []byte("0123456789abcdef")}}})
+	prev, _ := bson.Marshal(bson.D{{Key: "ts", Value: primitive.Timestamp{T: 90, I: 1}}, {Key: "t", Value: int64(3)}})
+
+	base := ParsedLog{
+		Timestamp: primitive.Timestamp{T: 1700000000, I: 7},
+		Version:   2,
+		Operation: "i",
+		Namespace: "db.coll",
+		Object:    bson.D{{Key: "_id", Value: int32(1)}, {Key: "x", Value: "hello"}},
+	}
+
+	withPtrs := base
+	withPtrs.Operation = "u"
+	withPtrs.Term = i64(4)
+	withPtrs.Hash = i64(-1234567890123)
+	withPtrs.TxnNumber = i64(99)
+	withPtrs.Gid = "gid-1"
+	withPtrs.FromMigrate = true
+	withPtrs.Upsert = true
+	withPtrs.MultiOpType = intp(1)
+	withPtrs.Query = bson.D{{Key: "_id", Value: int32(1)}}
+	withPtrs.DocumentKey = bson.D{{Key: "_id", Value: int32(1)}}
+	withPtrs.UniqueIndexes = bson.M{"x": int32(1)}
+	withPtrs.LSID = bson.Raw(lsid)
+	withPtrs.PrevOpTime = bson.Raw(prev)
+	withPtrs.UI = &primitive.Binary{Subtype: 0x04, Data: []byte("abcdef0123456789")}
+
+	zeroTs := base
+	zeroTs.Timestamp = primitive.Timestamp{}
+
+	richTypes := base
+	richTypes.Object = bson.D{
+		{Key: "min", Value: primitive.MinKey{}},
+		{Key: "max", Value: primitive.MaxKey{}},
+		{Key: "oid", Value: primitive.ObjectID{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}},
+		{Key: "dt", Value: primitive.NewDateTimeFromTime(time.Unix(1700000000, 0).UTC())},
+		{Key: "dec", Value: primitive.NewDecimal128(123, 456)},
+		{Key: "re", Value: primitive.Regex{Pattern: "^a", Options: "i"}},
+		{Key: "code", Value: primitive.CodeWithScope{Code: "function(){}", Scope: bson.M{"a": int32(1)}}},
+		{Key: "undef", Value: primitive.Undefined{}},
+		{Key: "arr", Value: bson.A{int32(1), "two", bson.D{{Key: "k", Value: "v"}}}},
+		{Key: "nested", Value: bson.D{{Key: "b", Value: bson.D{{Key: "c", Value: int32(3)}}}}},
+	}
+
+	multiKeyUK := withPtrs
+	multiKeyUK.UniqueIndexes = bson.M{"x": int32(1), "_id": int32(1), "z": int32(3)}
+
+	return []corpusCase{
+		{name: "insert_minimal", log: base},
+		{name: "update_all_pointers", log: withPtrs},
+		{name: "zero_timestamp", log: zeroTs},
+		{name: "rich_bson_types", log: richTypes},
+		{name: "multi_key_uk", log: multiKeyUK, semantic: true},
+	}
+}
+
+// Regenerate with:
+//
+//	MSHAKE_GEN_CORPUS=1 go test ./oplog -run TestGenerateDriverCorpus -count=1
+//
+// Run it while go.mod still pins driver v1.17.9. The committed bytes are the
+// cross-driver compatibility baseline; do not regenerate them after the flip.
+func TestGenerateDriverCorpus(t *testing.T) {
+	if os.Getenv("MSHAKE_GEN_CORPUS") != "1" {
+		t.Skip("set MSHAKE_GEN_CORPUS=1 to regenerate the golden corpus")
+	}
+	dir := corpusDir(t)
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	for _, c := range corpusCases() {
+		raw, err := bson.Marshal(c.log)
+		require.NoError(t, err, c.name)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, c.name+".bson"), raw, 0o644))
+
+		ext, err := bson.MarshalExtJSON(c.log, true, true)
+		require.NoError(t, err, c.name)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, c.name+".extjson"), ext, 0o644))
+	}
+}
