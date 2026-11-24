@@ -38,11 +38,16 @@ func TestRawResultCallers(t *testing.T) {
 		raw, err := conn.Client.Database("admin").
 			RunCommand(context.Background(), bson.D{{"replSetGetStatus", 1}}).Raw()
 		require.NoError(t, err)
-		serverT, _, ok := raw.Lookup("operationTime").TimestampOK()
+		serverT, serverI, ok := raw.Lookup("operationTime").TimestampOK()
 		require.True(t, ok, "replSetGetStatus must carry operationTime")
+		// The fallback hardcodes I=0 while a live replica set reports I>=1,
+		// so the increment is the discriminator: the container shares the
+		// host clock, putting the fallback's T inside the tolerance below.
+		require.NotZero(t, serverI, "server operationTime needs a nonzero increment for I to discriminate")
 
 		ts := conn.CurrentDate()
 		assert.NotZero(t, ts.T)
+		assert.NotZero(t, ts.I, "the fallback path hardcodes I=0")
 		// Time advances between the two calls and the increment may differ,
 		// so compare T with a small tolerance instead of exact equality.
 		assert.InDelta(t, serverT, ts.T, 2,
@@ -54,6 +59,7 @@ func TestRawResultCallers(t *testing.T) {
 
 		// Positive case: a lookup failure also returns false, so the negative
 		// case alone cannot tell a broken Raw() from a correct answer.
+		// Pre-existing equivalent case: community_client_test.go:114-125 (keep in sync).
 		const tsColl = "raw_result_timeseries"
 		db := conn.Client.Database(testDb)
 		_ = db.Collection(tsColl).Drop(context.Background()) // leftover from an aborted run
