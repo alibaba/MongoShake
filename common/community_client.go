@@ -125,12 +125,8 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 	ctx := context.Background()
 
 	// connect
-	client, err := mongo.NewClient(clientOps)
+	client, err := mongo.Connect(ctx, clientOps)
 	if err != nil {
-		return nil, fmt.Errorf("new client failed: %v", err)
-	}
-	if err := client.Connect(ctx); err != nil {
-		disconnect(client)
 		return nil, fmt.Errorf("connect to %s failed: %v", BlockMongoUrlPassword(url, "***"), err)
 	}
 
