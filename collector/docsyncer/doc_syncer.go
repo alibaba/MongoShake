@@ -250,7 +250,7 @@ func listSpecialCollectionSpecs(conn *utils.MongoCommunityConn, db string) ([]de
 			Type    string `bson:"type"`
 			Options bson.M `bson:"options"`
 		}
-		if err := bson.Unmarshal(cur.Current, &doc); err != nil {
+		if err := utils.UnmarshalBSON(cur.Current, &doc); err != nil {
 			return nil, err
 		}
 		kind := kindCapped
@@ -273,7 +273,7 @@ func createSpecialCollection(toConn *utils.MongoCommunityConn, toNS utils.NS, sp
 			Type    string `bson:"type"`
 			Options bson.M `bson:"options"`
 		}
-		if err := bson.Unmarshal(cur.Current, &doc); err != nil {
+		if err := utils.UnmarshalBSON(cur.Current, &doc); err != nil {
 			return fmt.Errorf("parse collection info of %v on the target failed: %v", toNS, err)
 		}
 		if spec.matchesTarget(doc.Type, doc.Options) {
@@ -336,7 +336,7 @@ func StartNamespaceSpecSyncForSharding(csUrl string, toConn *utils.MongoCommunit
 		return err
 	}
 	for docCursor.Next(nil) {
-		err = bson.Unmarshal(docCursor.Current, &dbSpecDoc)
+		err = utils.UnmarshalBSON(docCursor.Current, &dbSpecDoc)
 		if err != nil {
 			l.Logger.Errorf("parse docCursor.Current[%v] failed", docCursor.Current)
 			continue
@@ -385,7 +385,7 @@ func StartNamespaceSpecSyncForSharding(csUrl string, toConn *utils.MongoCommunit
 		return fmt.Errorf("find config.collections failed:%v", err)
 	}
 	for collDocCursor.Next(nil) {
-		err = bson.Unmarshal(collDocCursor.Current, &colSpecDoc)
+		err = utils.UnmarshalBSON(collDocCursor.Current, &colSpecDoc)
 		if err != nil {
 			l.Logger.Errorf("parse colDocCursor.Current[%v] failed", collDocCursor.Current)
 			continue
@@ -812,7 +812,7 @@ func (syncer *DBSyncer) splitSync(reader *DocumentReader, colExecutor *Collectio
 		// transform dbRef for document
 		if len(conf.Options.TransformNamespace) > 0 && conf.Options.IncrSyncDBRef {
 			var docData bson.D
-			if err := bson.Unmarshal(doc, &docData); err != nil {
+			if err := utils.UnmarshalBSON(doc, &docData); err != nil {
 				l.Logger.Errorf("splitter reader[%v] do bson unmarshal %v failed. %v", reader, doc, err)
 			} else {
 				docData = transform.TransformDBRef(docData, reader.ns.Database, syncer.nsTrans)

@@ -46,7 +46,7 @@ func TestDocumentReaderFieldProjection(t *testing.T) {
 	assert.NotNil(t, doc)
 
 	var got bson.M
-	assert.NoError(t, bson.Unmarshal(doc, &got))
+	assert.NoError(t, utils.UnmarshalBSON(doc, &got))
 	assert.Equal(t, int32(1), got["_id"])
 	assert.Equal(t, int32(10), got["a"])
 	_, hasSecret := got["secret"]

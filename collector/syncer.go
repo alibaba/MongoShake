@@ -749,7 +749,7 @@ func newOplogParser(lazy bool) func([]byte) (*oplog.PartialLog, error) {
 	}
 	return func(input []byte) (*oplog.PartialLog, error) {
 		log := &oplog.PartialLog{}
-		err := bson.Unmarshal(input, &log.ParsedLog)
+		err := utils.UnmarshalBSON(input, &log.ParsedLog)
 		return log, err
 	}
 }
@@ -850,7 +850,7 @@ func extractSourceTime(raw []byte, log *oplog.PartialLog) time.Time {
 	var meta struct {
 		WallTime bson.DateTime `bson:"wallTime,omitempty"`
 	}
-	if err := bson.Unmarshal(raw, &meta); err == nil && meta.WallTime != 0 {
+	if err := utils.UnmarshalBSON(raw, &meta); err == nil && meta.WallTime != 0 {
 		return meta.WallTime.Time().UTC()
 	}
 

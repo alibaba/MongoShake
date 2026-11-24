@@ -198,7 +198,7 @@ func (exec *DocExecutor) doSync(docs []*bson.Raw) (syncErr error) {
 
 		if conf.Options.FullSyncExecutorFilterOrphanDocument && exec.syncer.orphanFilter != nil {
 			var docData bson.D
-			if err := bson.Unmarshal(*doc, &docData); err != nil {
+			if err := utils.UnmarshalBSON(*doc, &docData); err != nil {
 				l.Logger.Errorf("doSync skip orphan check, bson unmarshal failed: %v", err)
 				// intentional fall-through to BulkWrite
 			} else if exec.syncer.orphanFilter.Filter(docData, ns.Database+"."+ns.Collection) {
@@ -218,8 +218,8 @@ func (exec *DocExecutor) doSync(docs []*bson.Raw) (syncErr error) {
 
 	if conf.Options.LogLevel == utils.VarLogLevelDebug {
 		var docBeg, docEnd bson.M
-		errUnmarshalBeg := bson.Unmarshal(*docs[0], &docBeg)
-		errUnmarshalEnd := bson.Unmarshal(*docs[len(docs)-1], &docEnd)
+		errUnmarshalBeg := utils.UnmarshalBSON(*docs[0], &docBeg)
+		errUnmarshalEnd := utils.UnmarshalBSON(*docs[len(docs)-1], &docEnd)
 		if errUnmarshalBeg == nil && errUnmarshalEnd == nil {
 			l.Logger.Debugf("DBSyncer id[%v] doSync BulkWrite with table[%v] batch _id interval [%v, %v]",
 				exec.syncer.id, ns, docBeg, docEnd)
@@ -280,7 +280,7 @@ func (exec *DocExecutor) doSync(docs []*bson.Raw) (syncErr error) {
 				var updateFilter bson.D
 				updateFilterBool := false
 				var docData bson.D
-				if err := bson.Unmarshal(dupDocument, &docData); err == nil {
+				if err := utils.UnmarshalBSON(dupDocument, &docData); err == nil {
 					for _, bsonE := range docData {
 						if bsonE.Key == "_id" {
 							updateFilter = bson.D{bsonE}

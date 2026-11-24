@@ -1,0 +1,79 @@
+package utils
+
+import (
+	"bytes"
+	"reflect"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
+
+// UnmarshalBSON decodes a BSON document into val, restoring the nested-document
+// types that driver v1 produced.
+//
+// WHY this exists: driver v1 propagated a document's Go type to its nested
+// subdocuments — decoding into bson.M kept nested bson.M, into bson.D kept nested
+// bson.D, into map[string]interface{} kept nested maps. Several production paths
+// assert on that (.(bson.M) for change-stream updateDescription, .(bson.D) for
+// the v2-diff executor and DDL field order). Driver v2's package-level
+// bson.Unmarshal instead decodes EVERY nested document into bson.D, breaking the
+// bson.M assertions; and v2 removed bson.UnmarshalWithRegistry.
+//
+// A single v2 decoder switch cannot reproduce v1: DefaultDocumentM forces bson.M
+// even inside bson.D destinations (regressing the v2-diff executor and DDL field
+// order), while the default forces bson.D inside bson.M destinations (the original
+// regression). v2 does expose Decoder.SetRegistry, so this helper registers
+// per-container decoders that re-decode each concrete document destination with
+// the matching v2 mode, reproducing v1's "nested type follows the container" rule.
+// The sub-decoders use the driver's standard registry, so there is no recursion.
+func UnmarshalBSON(data []byte, val any) error {
+	dec := bson.NewDecoder(bson.NewDocumentReader(bytes.NewReader(data)))
+	dec.SetRegistry(v1DecodeRegistry)
+	return dec.Decode(val)
+}
+
+// UnmarshalExtJSON is the extended-JSON counterpart of UnmarshalBSON. v2's
+// bson.UnmarshalExtJSON has the same nested-document regression (a map destination
+// gets nested bson.D instead of v1's nested maps), so it routes through the same
+// v1-restoring registry.
+func UnmarshalExtJSON(data []byte, canonicalOnly bool, val any) error {
+	vr, err := bson.NewExtJSONValueReader(bytes.NewReader(data), canonicalOnly)
+	if err != nil {
+		return err
+	}
+	dec := bson.NewDecoder(vr)
+	dec.SetRegistry(v1DecodeRegistry)
+	return dec.Decode(val)
+}
+
+// v1DecodeRegistry overrides only the concrete document containers; every other
+// type keeps the driver's standard decoder. Built once, read-only afterwards.
+var v1DecodeRegistry = newV1DecodeRegistry()
+
+func newV1DecodeRegistry() *bson.Registry {
+	r := bson.NewRegistry()
+	r.RegisterTypeDecoder(reflect.TypeOf(bson.M{}), bson.ValueDecoderFunc(decodeNestedM))
+	r.RegisterTypeDecoder(reflect.TypeOf(bson.D{}), bson.ValueDecoderFunc(decodeNestedD))
+	r.RegisterTypeDecoder(reflect.TypeOf(map[string]interface{}{}), bson.ValueDecoderFunc(decodeNestedMap))
+	return r
+}
+
+// decodeNestedM decodes a bson.M destination with nested documents as bson.M (v1).
+func decodeNestedM(_ bson.DecodeContext, vr bson.ValueReader, val reflect.Value) error {
+	dec := bson.NewDecoder(vr)
+	dec.DefaultDocumentM()
+	return dec.Decode(val.Addr().Interface())
+}
+
+// decodeNestedD decodes a bson.D destination with nested documents as bson.D (v1),
+// preserving field order for the v2-diff executor and DDL replay.
+func decodeNestedD(_ bson.DecodeContext, vr bson.ValueReader, val reflect.Value) error {
+	return bson.NewDecoder(vr).Decode(val.Addr().Interface())
+}
+
+// decodeNestedMap decodes a plain map destination with nested documents as plain
+// maps (v1).
+func decodeNestedMap(_ bson.DecodeContext, vr bson.ValueReader, val reflect.Value) error {
+	dec := bson.NewDecoder(vr)
+	dec.DefaultDocumentMap()
+	return dec.Decode(val.Addr().Interface())
+}
