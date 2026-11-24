@@ -3,6 +3,8 @@ package oplog
 import (
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,9 +33,11 @@ func intp(v int) *int    { return &v }
 // corpusCases covers every ParsedLog field whose BSON encoding could differ
 // between driver lines: timestamps, binary, raw subdocuments, omitempty
 // pointers in both states, maps, and the 8.0-era fields.
-func corpusCases() []corpusCase {
-	lsid, _ := bson.Marshal(bson.D{{Key: "id", Value: primitive.Binary{Subtype: 0x04, Data: []byte("0123456789abcdef")}}})
-	prev, _ := bson.Marshal(bson.D{{Key: "ts", Value: primitive.Timestamp{T: 90, I: 1}}, {Key: "t", Value: int64(3)}})
+func corpusCases(t *testing.T) []corpusCase {
+	lsid, err := bson.Marshal(bson.D{{Key: "id", Value: primitive.Binary{Subtype: 0x04, Data: []byte("0123456789abcdef")}}})
+	require.NoError(t, err, "marshal lsid fixture")
+	prev, err := bson.Marshal(bson.D{{Key: "ts", Value: primitive.Timestamp{T: 90, I: 1}}, {Key: "t", Value: int64(3)}})
+	require.NoError(t, err, "marshal prevOpTime fixture")
 
 	base := ParsedLog{
 		Timestamp: primitive.Timestamp{T: 1700000000, I: 7},
@@ -74,6 +78,11 @@ func corpusCases() []corpusCase {
 		{Key: "undef", Value: primitive.Undefined{}},
 		{Key: "arr", Value: bson.A{int32(1), "two", bson.D{{Key: "k", Value: "v"}}}},
 		{Key: "nested", Value: bson.D{{Key: "b", Value: bson.D{{Key: "c", Value: int32(3)}}}}},
+		{Key: "bool", Value: true},
+		{Key: "dbl", Value: float64(1.5)},
+		{Key: "bytes", Value: []byte{0xde, 0xad, 0xbe, 0xef}},
+		{Key: "bin", Value: primitive.Binary{Subtype: 0x80, Data: []byte{1, 2, 3, 4}}},
+		{Key: "ts", Value: primitive.Timestamp{T: 1700000001, I: 2}},
 	}
 
 	multiKeyUK := withPtrs
@@ -98,9 +107,25 @@ func TestGenerateDriverCorpus(t *testing.T) {
 	if os.Getenv("MSHAKE_GEN_CORPUS") != "1" {
 		t.Skip("set MSHAKE_GEN_CORPUS=1 to regenerate the golden corpus")
 	}
+	// Hard gate: the goldens are the driver-v1 encoding baseline. After the
+	// flip to v2 the v1 module path disappears from the build, so "not found"
+	// must fail too, otherwise regenerating would silently rewrite the gate.
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		t.Fatalf("cannot read build info to verify driver v1; refusing to regenerate goldens")
+	}
+	version := "<not found>"
+	for _, dep := range bi.Deps {
+		if dep.Path == "go.mongodb.org/mongo-driver" {
+			version = dep.Version
+		}
+	}
+	if !strings.HasPrefix(version, "v1.") {
+		t.Fatalf("goldens must come from driver v1 (found %s); regenerating them under v2 invalidates the migration gate", version)
+	}
 	dir := corpusDir(t)
 	require.NoError(t, os.MkdirAll(dir, 0o755))
-	for _, c := range corpusCases() {
+	for _, c := range corpusCases(t) {
 		raw, err := bson.Marshal(c.log)
 		require.NoError(t, err, c.name)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, c.name+".bson"), raw, 0o644))

@@ -18,7 +18,7 @@ import (
 // are compared semantically: neither driver line sorts map keys (A15).
 func TestDriverCorpusRoundTrip(t *testing.T) {
 	dir := corpusDir(t)
-	for _, c := range corpusCases() {
+	for _, c := range corpusCases(t) {
 		t.Run(c.name, func(t *testing.T) {
 			golden, err := os.ReadFile(filepath.Join(dir, c.name+".bson"))
 			require.NoError(t, err, "golden missing: regenerate on driver v1 before the flip")
@@ -32,14 +32,14 @@ func TestDriverCorpusRoundTrip(t *testing.T) {
 			}
 			remarshalled, err := bson.Marshal(got)
 			require.NoError(t, err)
-			assert.Equal(t, golden, remarshalled, "re-encoding must be byte-identical")
+			assert.Equal(t, golden, remarshalled, "re-encoding must be byte-identical: goldens are driver-v1 bytes, do NOT regenerate them to make this pass")
 		})
 	}
 }
 
 func TestDriverCorpusExtJSON(t *testing.T) {
 	dir := corpusDir(t)
-	for _, c := range corpusCases() {
+	for _, c := range corpusCases(t) {
 		t.Run(c.name, func(t *testing.T) {
 			golden, err := os.ReadFile(filepath.Join(dir, c.name+".extjson"))
 			require.NoError(t, err)
@@ -54,7 +54,7 @@ func TestDriverCorpusExtJSON(t *testing.T) {
 				assert.Equal(t, want, got, "downstream-visible ExtJSON must not change by value")
 				return
 			}
-			assert.Equal(t, string(golden), string(ext), "downstream-visible ExtJSON must not change")
+			assert.Equal(t, string(golden), string(ext), "downstream-visible ExtJSON must not change: goldens are driver-v1 bytes, do NOT regenerate them to make this pass")
 		})
 	}
 }
