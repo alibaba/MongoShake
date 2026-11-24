@@ -68,3 +68,46 @@ func TestUnmarshalBSONNestedDocumentType(t *testing.T) {
 		require.Truef(t, okM, "bson.M field nested must stay bson.M, got %T", s.M["n"])
 	})
 }
+
+// TestUnmarshalBSONRejectsUndefined pins v1's rejection of BSON undefined for
+// document-container destinations. v2's native dDecodeValue/mapCodec silently
+// accept undefined as a zero value; the helper must keep erroring so malformed
+// oplog entries (undefined o/o2) fail the eager decode path (#948).
+func TestUnmarshalBSONRejectsUndefined(t *testing.T) {
+	data, err := bson.Marshal(bson.D{{Key: "o", Value: bson.Undefined{}}})
+	require.NoError(t, err)
+
+	// Same shape as oplog.ParsedLog: a struct field whose type is a document
+	// container receiving an undefined value.
+	t.Run("bson.D field", func(t *testing.T) {
+		var s struct {
+			O bson.D `bson:"o"`
+		}
+		require.Error(t, UnmarshalBSON(data, &s))
+	})
+	t.Run("bson.M field", func(t *testing.T) {
+		var s struct {
+			O bson.M `bson:"o"`
+		}
+		require.Error(t, UnmarshalBSON(data, &s))
+	})
+	t.Run("plain map field", func(t *testing.T) {
+		var s struct {
+			O map[string]interface{} `bson:"o"`
+		}
+		require.Error(t, UnmarshalBSON(data, &s))
+	})
+
+	// v1 accepted undefined as a nested ELEMENT (interface{} destination) via
+	// its type map; the golden corpus's rich_bson_types case relies on that,
+	// so the guard must not reject it.
+	t.Run("nested element stays accepted", func(t *testing.T) {
+		nested, err := bson.Marshal(bson.D{{Key: "o", Value: bson.D{{Key: "x", Value: bson.Undefined{}}}}})
+		require.NoError(t, err)
+		var s struct {
+			O bson.D `bson:"o"`
+		}
+		require.NoError(t, UnmarshalBSON(nested, &s))
+		require.Equal(t, bson.Undefined{}, s.O[0].Value)
+	})
+}

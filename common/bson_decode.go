@@ -2,6 +2,7 @@ package utils
 
 import (
 	"bytes"
+	"fmt"
 	"reflect"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -57,8 +58,24 @@ func newV1DecodeRegistry() *bson.Registry {
 	return r
 }
 
+// rejectUndefined restores v1's rejection of BSON undefined for document
+// containers: v1's D and map decoders errored on an undefined value, while v2's
+// dDecodeValue and mapCodec silently decode it to a zero value. Without this
+// guard the eager oplog path would accept malformed entries whose o/o2 is
+// undefined (#948). Nested undefined ELEMENTS (interface{} destinations) stay
+// accepted, matching v1; the golden corpus relies on that.
+func rejectUndefined(vr bson.ValueReader, val reflect.Value) error {
+	if vr.Type() == bson.TypeUndefined {
+		return fmt.Errorf("cannot decode %v into a %s", vr.Type(), val.Type())
+	}
+	return nil
+}
+
 // decodeNestedM decodes a bson.M destination with nested documents as bson.M (v1).
 func decodeNestedM(_ bson.DecodeContext, vr bson.ValueReader, val reflect.Value) error {
+	if err := rejectUndefined(vr, val); err != nil {
+		return err
+	}
 	dec := bson.NewDecoder(vr)
 	dec.DefaultDocumentM()
 	return dec.Decode(val.Addr().Interface())
@@ -67,12 +84,18 @@ func decodeNestedM(_ bson.DecodeContext, vr bson.ValueReader, val reflect.Value)
 // decodeNestedD decodes a bson.D destination with nested documents as bson.D (v1),
 // preserving field order for the v2-diff executor and DDL replay.
 func decodeNestedD(_ bson.DecodeContext, vr bson.ValueReader, val reflect.Value) error {
+	if err := rejectUndefined(vr, val); err != nil {
+		return err
+	}
 	return bson.NewDecoder(vr).Decode(val.Addr().Interface())
 }
 
 // decodeNestedMap decodes a plain map destination with nested documents as plain
 // maps (v1).
 func decodeNestedMap(_ bson.DecodeContext, vr bson.ValueReader, val reflect.Value) error {
+	if err := rejectUndefined(vr, val); err != nil {
+		return err
+	}
 	dec := bson.NewDecoder(vr)
 	dec.DefaultDocumentMap()
 	return dec.Decode(val.Addr().Interface())
