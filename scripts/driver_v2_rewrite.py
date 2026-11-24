@@ -8,9 +8,12 @@ Only three transformations, all mechanical:
 
 Symbol rewrites use `gofmt -r`, which is AST-based, so comments and strings are
 never touched -- with one measured exception: gofmt drops a trailing comment that
-sits directly on a `case` clause whose expression it rewrites. Those are restored
-verbatim (see restore_case_comments). Import surgery is line-based: it only edits
-lines carrying a driver import path.
+sits directly on a `case` clause whose expression it rewrites (including on a
+continuation line of a multi-line case list). Those are restored verbatim, and a
+postcondition raises if any comment text was lost (see restore_case_comments).
+Import surgery is line-based and confined to import specs (block form and
+single-line form); it raises rather than guess on an aliased primitive/bsontype
+import or when a needed bson import cannot be placed.
 
 Both modes run the *same* transform() over the file text; --apply only decides
 whether the result is written back. The dry run therefore reports exactly what
@@ -20,9 +23,11 @@ whether the result is written back. The dry run therefore reports exactly what
 -r silently replaces the first). The rules are chained instead: each one reads
 the previous rule's output on stdin and writes its own on stdout.
 """
+import bisect
 import difflib
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -102,15 +107,79 @@ def rewrite_symbols(text):
 
 
 # gofmt -r loses a trailing comment attached directly to a rewritten `case`
-# expression, both `// ...` and `/* ... */`. Comments on fields, declarations,
-# returns, `default:` and composite-literal cases survive (measured). The symbol
-# stage never changes the line count, so line i still corresponds to line i.
-CASE_TRAILING = re.compile(r"^(\s*case\b.*?:)[ \t]*(//.*|/\*.*\*/)[ \t]*$")
-BARE_CASE = re.compile(r"^\s*case\b.*:[ \t]*$")
+# expression, both `// ...` and `/* ... */`, when the clause has a body. This
+# includes continuation lines of a multi-line case list and case lists holding
+# string literals. Comments on fields, declarations, returns, `default:` and
+# composite-literal cases survive (measured). The symbol stage never changes
+# the line count, so line i still corresponds to line i.
+
+
+def lex_spans(text):
+    """(start, end, is_comment) spans of the comments and string/rune literals
+    in Go source text, in order. Literal content is never code, however much
+    it looks like it."""
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"' or c == "'":
+            start = i
+            i += 1
+            while i < n and text[i] != c:
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+            yield (start, min(i, n), False)
+        elif c == "`":
+            start = i
+            j = text.find("`", i + 1)
+            i = n if j < 0 else j + 1
+            yield (start, i, False)
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            yield (i, j, True)
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            yield (i, j, True)
+            i = j
+        else:
+            i += 1
+
+
+def comment_spans(text):
+    """(start, end) spans of the real comments in Go source text.
+
+    Interpreted strings, raw strings and rune literals are skipped, so
+    comment-like bytes inside a literal are never mistaken for comments.
+    """
+    return [(s, e) for s, e, is_comment in lex_spans(text) if is_comment]
+
+
+def trailing_comment(line):
+    """The verbatim comment suffix ending a Go source line, or '' if none.
+
+    Consecutive comments separated only by whitespace form one suffix
+    (`/* c1 */ // c2`). A comment with code after it is not trailing.
+    """
+    spans = comment_spans(line)
+    if not spans or line[spans[-1][1]:].strip():
+        return ""
+    k = len(spans) - 1
+    while k > 0 and not line[spans[k - 1][1]:spans[k][0]].strip():
+        k -= 1
+    return line[spans[k][0]:].rstrip()
 
 
 def restore_case_comments(before, after):
-    bl, al = before.splitlines(), after.splitlines()
+    # split("\n"), NOT splitlines(): splitlines() also breaks on \v \f
+    # \x1c-\x1e \x85 \u2028 \u2029, which are legal inside raw string
+    # literals; joining those back with "\n" would rewrite the literal's bytes.
+    bl, al = before.split("\n"), after.split("\n")
+    # gofmt appends a trailing newline to a file that lacks one; that shows up
+    # as one extra empty final element in al only.
+    if al and al[-1] == "" and (not bl or bl[-1] != ""):
+        al.pop()
     if len(bl) != len(al):
         raise RuntimeError("symbol rewrite changed the line count; "
                            "cannot map comments back onto their lines")
@@ -118,44 +187,92 @@ def restore_case_comments(before, after):
         a = al[i]
         if a == b:
             continue  # the rewrite never touched this line, so nothing was lost
-        m = CASE_TRAILING.match(b)
-        # Only a bare selector list loses its comment. A case expression holding
-        # a string literal keeps it, and the literal could fool the pattern
-        # (e.g. `case "http://x":`), so leave those lines alone.
-        if not m or '"' in m.group(1) or "`" in m.group(1):
+        suffix = trailing_comment(b)
+        if not suffix or a.rstrip().endswith(suffix):
             continue
-        if a.rstrip().endswith(m.group(2)):
-            continue
-        if not BARE_CASE.match(a):
-            raise RuntimeError(f"line {i + 1}: cannot restore {m.group(2)!r} "
+        # A lost trailing comment is only ever observed on a bare case clause
+        # (or its continuation line), which ends in ':' after the rewrite.
+        # Anything else is an unknown shape: raise instead of guessing.
+        if not a.rstrip().endswith(":"):
+            raise RuntimeError(f"line {i + 1}: cannot restore {suffix!r} "
                                f"onto {a!r}")
-        al[i] = a.rstrip() + " " + m.group(2)
+        al[i] = a.rstrip() + " " + suffix
     out = "\n".join(al)
-    return out + "\n" if after.endswith("\n") else out
+    if after.endswith("\n"):
+        out += "\n"
+    # Postcondition: every comment text in the input must still be present.
+    # This catches losses in constructs the per-line restoration above does
+    # not recognise -- a safety net with silent holes is worse than none.
+    for s, e in comment_spans(before):
+        text = before[s:e]
+        if text not in out:
+            raise RuntimeError(f"symbol rewrite lost comment {text!r}")
+    return out
+
+
+# Import-spec shapes. Surgery is confined to lines matching these, so a
+# comment or string literal carrying a driver path is never touched.
+# `alias` also matches a dot import, whose bare selectors are not rewritten.
+IMPORT_SPEC = re.compile(
+    r'^(?:(?P<alias>[A-Za-z_]\w*|\.)[ \t]+)?"[^"\n]*"[ \t]*(?://.*|/\*.*\*/)?$')
+SINGLE_IMPORT = re.compile(
+    r'^import[ \t]+(?:(?P<alias>[A-Za-z_]\w*|\.)[ \t]+)?"[^"\n]*"[ \t]*(?://.*|/\*.*\*/)?$')
+BLOCK_OPEN = re.compile(r'^import[ \t]*\([ \t]*(?://.*|/\*.*\*/)?$')
+BLOCK_CLOSE = re.compile(r'^\)[ \t]*(?://.*|/\*.*\*/)?$')
+
+
+def literal_interior_lines(text):
+    """0-based indices of the lines lying inside a multi-line raw string or
+    block comment. Their content is literal text: even a line shaped exactly
+    like `import (` or an import spec must not drive the import tracker."""
+    line_starts = [0] + [mt.end() for mt in re.finditer("\n", text)]
+    interior = set()
+    for s, e, _ in lex_spans(text):
+        if "\n" not in text[s:e]:
+            continue
+        first = bisect.bisect_right(line_starts, s) - 1
+        last = bisect.bisect_right(line_starts, e - 1) - 1
+        interior.update(range(first + 1, last))
+        # the closing line counts too when only whitespace follows the closer
+        line_end = line_starts[last + 1] - 1 if last + 1 < len(line_starts) else len(text)
+        if not text[e:line_end].strip():
+            interior.add(last)
+    return interior
 
 
 def rewrite_imports(text):
-    lines = text.splitlines(keepends=True)
+    # split("\n"), NOT splitlines(): see restore_case_comments.
+    lines = text.split("\n")
+    interior = literal_interior_lines(text)
     out, in_block, has_bson, dropped = [], False, False, False
-    for line in lines:
+    for i, line in enumerate(lines):
         stripped = line.strip()
-        if stripped.startswith("import ("):
+        if i in interior:
+            out.append(line)
+            continue
+        if not in_block and BLOCK_OPEN.match(stripped):
             in_block = True
             out.append(line)
             continue
-        if in_block and stripped == ")":
+        if in_block and BLOCK_CLOSE.match(stripped):
             in_block = False
             out.append(line)
             continue
-        if any(d in line for d in DROP_IMPORTS):
-            dropped = True
-            continue
-        if OLD_PREFIX in line and NEW_PREFIX not in line:
-            line = line.replace(OLD_PREFIX, NEW_PREFIX)
-        if any(b in line for b in BSON_IMPORTS):
-            has_bson = True
+        m = IMPORT_SPEC.match(stripped) if in_block else SINGLE_IMPORT.match(stripped)
+        if m:
+            if any(d in stripped for d in DROP_IMPORTS):
+                if m.group("alias"):
+                    raise RuntimeError(
+                        f"cannot drop aliased import {stripped!r}: its selectors "
+                        "are not covered by the symbol rules; rewrite by hand")
+                dropped = True
+                continue
+            if OLD_PREFIX in stripped and NEW_PREFIX not in stripped:
+                line = line.replace(OLD_PREFIX, NEW_PREFIX)
+            if any(b in stripped for b in BSON_IMPORTS):
+                has_bson = True
         out.append(line)
-    text = "".join(out)
+    text = "\n".join(out)
     # If the file now uses bson.X but has no bson import, add one.
     if dropped and not has_bson and re.search(r"\bbson\.", text):
         text = re.sub(r"(import \(\n)", r'\1\t"go.mongodb.org/mongo-driver/v2/bson"\n',
@@ -165,6 +282,10 @@ def rewrite_imports(text):
             text = re.sub(r'import ("[^\"]+")\n',
                           r'import (\n\t\1\n\t"go.mongodb.org/mongo-driver/v2/bson"\n)\n',
                           text, count=1)
+        if '"go.mongodb.org/mongo-driver/v2/bson"' not in text:
+            raise RuntimeError("dropped a primitive/bsontype import but found no "
+                               "import block or single import to attach the bson "
+                               "import to; add it by hand")
     return text
 
 
@@ -174,6 +295,8 @@ def transform(text):
 
 
 def main():
+    if shutil.which("gofmt") is None:
+        sys.exit("gofmt not found on PATH; run: export PATH=/opt/homebrew/bin:$PATH")
     changed, diffs = [], []
     for rel in go_files():
         path = os.path.join(ROOT, rel)
