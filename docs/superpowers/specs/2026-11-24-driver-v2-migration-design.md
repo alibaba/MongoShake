@@ -82,15 +82,27 @@ handshake-protocol removal (A7 artifact, section [2] discussion).
 
 ## Branch strategy
 
-- Cut the v1 maintenance branch from `develop` **before** the flip commit; the
-  fork point is the last commit preceding the flip.
-- Backport rule: data-correctness and security fixes go to both branches; new
+Decided with the requirement owner:
+
+- **`develop` carries driver v2.10.1.** A long-lived compatibility branch
+  **`support/driver-v1`** carries driver v1.17.x for users on MongoDB 3.6 / 4.0 /
+  4.2. This is a new naming namespace; the repo's existing conventions are
+  `feature-<version>`, `bugfix-<version>` and `fix-<issue>-<slug>`.
+- **Fork point:** cut `support/driver-v1` from `develop` **after the pre-flip work
+  has merged but before the flip commit**. Cutting it earlier would strand the
+  compatibility branch on an older baseline and lose the six dual-version
+  improvements (corpus guards, `Raw` rename, named concern constructors,
+  one-step `Connect`, `Timestamp.Compare`).
+- **Backport rule:** data-correctness and security fixes go to both branches; new
   features land only on the v2 mainline.
-- The v1 branch needs an explicit EOL condition in the announcement, otherwise
-  it becomes an unbounded maintenance liability.
-- Announcement (README + Release Note) must state: source and target MongoDB
+- **Maintenance boundary (no hard EOL date):** `support/driver-v1` accepts only
+  data-correctness and security fixes, never new features. The announcement must
+  state that MongoDB 3.6 / 4.0 / 4.2 are themselves past official end-of-life, so
+  the branch is a transition aid and users should plan a server upgrade. A dated
+  EOL was considered and rejected in favour of a scoped mandate.
+- **Announcement** (README + Release Note) must state: source and target MongoDB
   **≥ 4.4**, build requires **Go ≥ 1.25**, and users on 3.6 / 4.0 / 4.2 should
-  stay on the v1 branch.
+  stay on `support/driver-v1`.
 
 ## Design
 
@@ -223,10 +235,26 @@ attribute any copied code.
 (`integration/txn_pin_test.go`, `tests/integration/barrier/barrier_live_test.go`),
 so production is unaffected.
 
+**Timing constraint (A17):** this replacement **cannot land before the flip**.
+v1's mock deployment is unexported inside `mtest`; only v2 exposes
+`drivertest.NewMockDeployment` on a public path. So L3 belongs in the same commit
+as the flip, not in the pre-flip stage.
+
+**What the replacement must expose (A18, measured):** nine symbols, and only six
+`mtest.T` members — `AddMockResponses`, `Run`, `Client`, `GetAllStartedEvents`,
+`GetStartedEvent`, plus the embedded `*testing.T`. Nothing uses `Coll`, `DB`,
+`Options`, `Close`, `ClearMockResponses` or failpoints, and all nine
+`NewOptions()` calls are `.ClientType(mtest.Mock)` with no other configuration.
+The three response constructors and the two error structs are byte-identical
+between driver lines, so they can be reimplemented verbatim with attribution.
+
 **Sensitivity requirement.** After replacement, each of the six files must be
 mutation-tested: deliberately break the behaviour under test and confirm the
 test goes red. A mock helper that silently accepts everything would turn real
-coverage into fake green.
+coverage into fake green. Five of the six files genuinely require injected
+responses — a real server cannot deterministically produce a write error at
+batch index 7 or 99, an arbitrary command code 13/66, or a spoofed
+`collStats.timeseries` field.
 
 ### L4 — format-compatibility anchors
 
