@@ -261,3 +261,50 @@ document is never rewritten and rerunning full sync cannot clear it.
   symbols the repo actually uses were checked.
 - No official v2 migration guide was consulted (github.com is blocked by local
   network policy; source code was the authority throughout).
+
+================================================================================
+[11] writeConcern encoding probe — generic marshal differs, wire format does NOT
+================================================================================
+Probe: /tmp/drv2probe/concern/main.go, a scratch module requiring BOTH
+go.mongodb.org/mongo-driver v1.17.9 and go.mongodb.org/mongo-driver/v2 v2.10.1
+(proves the two drivers can coexist in one module).
+$ go run ./concern
+v1 rc.Local  err=<nil> bytes=1f0000000372630016000000026c6576656c00060000006c6f63616c000000
+v2 rc.Local  err=<nil> bytes=1f0000000372630016000000026c6576656c00060000006c6f63616c000000
+rc equal=true
+v1 wc.Majority err=<nil> bytes=1e0000000377630015000000027700090000006d616a6f72697479000000
+v2 wc.Majority err=<nil> bytes=27000000037763001e000000027700090000006d616a6f72697479000a6a6f75726e616c000000
+wc equal=false
+rc.Majority equal=true
+
+Interpretation (verified against source, NOT inferred from the probe alone):
+- Both Majority() constructors are literally identical: &WriteConcern{W: "majority"},
+  Journal left nil.
+  v1: mongo/writeconcern/writeconcern.go:133
+  v2: mongo/writeconcern/writeconcern.go:93
+- The byte difference above comes from GENERIC struct marshaling: v1 has
+  MarshalBSONValue (writeconcern.go:283) which omits a nil Journal; v2 has no such
+  method, so the default struct codec emits the exported Journal *bool as
+  "journal": null (0x0a = BSON null).
+- The driver does NOT use generic marshaling for the wire. v2 builds the command
+  document with a dedicated marshaller:
+  $ sed -n '1657,1700p' v2@v2.10.1/x/mongo/driver/operation.go
+  func MarshalBSONWriteConcern(wc *writeconcern.WriteConcern, wtimeout time.Duration) (bson.Type, []byte, error) {
+      ...
+      if wc.Journal != nil {
+          elems = bsoncore.AppendBooleanElement(elems, "j", *wc.Journal)
+      }
+  called from op.addWriteConcern (operation.go:1708, append at :1739).
+  Since Majority() leaves Journal nil, no "j" element is appended.
+
+CONCLUSION: the writeConcern wire document for Majority() is {w: "majority"} on
+both driver lines. P2 is wire-safe.
+
+TEST-DESIGN CONSEQUENCE: asserting concern equivalence with bson.Marshal()
+measures generic struct marshaling, NOT the wire format, and would produce a
+FALSE RED for writeconcern.Majority(). Tests must instead compare against the
+same driver version's constructor, e.g.
+    assert.Equal(t, writeconcern.Majority(), opts.WriteConcern)
+    assert.Equal(t, readconcern.Local(), opts.ReadConcern)
+which works on both lines (testify uses reflect.DeepEqual, so v1's unexported
+level field and v2's exported Level field are both handled).

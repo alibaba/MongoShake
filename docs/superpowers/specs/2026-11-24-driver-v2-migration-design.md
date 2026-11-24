@@ -120,12 +120,29 @@ drops the `ctx` argument.
 `writeconcern.New(writeconcern.WMajority())` → `writeconcern.Majority()`.
 v2 deletes `New` / `Option` / `WMajority`; `Majority()` exists in both.
 
+**Wire-safe, verified by probe (A13).** Both constructors are literally
+`&WriteConcern{W: "majority"}` with `Journal` nil. Generic `bson.Marshal` of the
+struct *does* differ (v2 has no `MarshalBSONValue`, so it emits `journal: null`),
+but the driver does not use generic marshaling for the wire: v2's dedicated
+`MarshalBSONWriteConcern` appends `j` only when `Journal != nil`. The command
+document is `{w: "majority"}` on both lines.
+
+**Test-design consequence:** do **not** assert concern equivalence with
+`bson.Marshal` — that measures the wrong layer and yields a false red. Compare
+against the same driver version's constructor instead
+(`assert.Equal(t, writeconcern.Majority(), opts.WriteConcern)`), which works on
+both lines because testify uses `reflect.DeepEqual`.
+
 ### P3 — read concern (pre-flip)
 
 `common/community_client.go:56`:
-`readconcern.New(readconcern.Level(readConcern))` → a switch over the values the
-repo actually passes: `""`, `"local"`, `"majority"` (A4). v2 keeps only the five
-named constructors, all of which exist in v1.
+`readconcern.New(readconcern.Level(readConcern))` → a switch mapping to the named
+constructors. The repo only passes `""`, `"local"`, `"majority"` today (A4), but
+v1's `Level(x)` accepts any string, so map **all five** levels v2 can express
+(`local`, `majority`, `linearizable`, `available`, `snapshot`) to avoid narrowing
+the accepted range. `""` keeps leaving the read concern unset. All five
+constructors exist in v1 too, and `readconcern.Local()` marshals identically on
+both lines (A13).
 
 **Boundary requirement:** an unrecognised non-empty value must return an error,
 not silently fall through to "no read concern". Today `Level(x)` accepts any
