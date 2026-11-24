@@ -308,3 +308,55 @@ same driver version's constructor, e.g.
     assert.Equal(t, readconcern.Local(), opts.ReadConcern)
 which works on both lines (testify uses reflect.DeepEqual, so v1's unexported
 level field and v2's exported Level field are both handled).
+
+================================================================================
+[12] Timestamp.Compare exists on BOTH lines with identical implementations
+================================================================================
+$ grep -n 'func (tp Timestamp)' v1.17.9/bson/primitive/primitive.go
+145:func (tp Timestamp) After(tp2 Timestamp) bool {
+150:func (tp Timestamp) Before(tp2 Timestamp) bool {
+155:func (tp Timestamp) Equal(tp2 Timestamp) bool {
+160:func (tp Timestamp) IsZero() bool {
+166:func (tp Timestamp) Compare(tp2 Timestamp) int {
+$ grep -n 'func (tp Timestamp)' v2@v2.10.1/bson/primitive.go
+156:func (tp Timestamp) After(tp2 Timestamp) bool {
+161:func (tp Timestamp) Before(tp2 Timestamp) bool {
+166:func (tp Timestamp) Equal(tp2 Timestamp) bool {
+171:func (tp Timestamp) IsZero() bool {
+177:func (tp Timestamp) Compare(tp2 Timestamp) int {
+
+$ sed -n '166,176p' v1.17.9/bson/primitive/primitive.go
+func (tp Timestamp) Compare(tp2 Timestamp) int {
+	switch {
+	case tp.Equal(tp2):
+		return 0
+	case tp.Before(tp2):
+		return -1
+	default:
+		return +1
+	}
+}
+$ sed -n '177,187p' v2@v2.10.1/bson/primitive.go
+func (tp Timestamp) Compare(tp2 Timestamp) int {
+	switch {
+	case tp.Equal(tp2):
+		return 0
+	case tp.Before(tp2):
+		return -1
+	default:
+		return +1
+	}
+}
+=> byte-identical bodies.
+
+$ sed -n '178,184p' v1.17.9/bson/primitive/primitive.go
+// tp2, it returns +1; if they're the same, it returns 0.
+//
+// Deprecated: Use Timestamp.Compare instead.
+func CompareTimestamp(tp, tp2 Timestamp) int {
+	return tp.Compare(tp2)
+}
+=> the free function the repo uses is a deprecated thin wrapper over the method.
+
+CONCLUSION: P5 is `primitive.CompareTimestamp(a, b)` -> `a.Compare(b)`. Valid on
+both driver lines, semantics provably unchanged, no repo-owned helper required.

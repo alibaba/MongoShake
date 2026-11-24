@@ -157,17 +157,20 @@ signature `(bson.Raw, error)`; v2 keeps only `Raw()`. This is a pure rename with
 no semantic change, and all four callers already consume the result via
 `res.Lookup(...)`.
 
-### P5 — repo-owned timestamp comparison (pre-flip)
+### P5 — timestamp comparison (pre-flip)
 
 `primitive.CompareTimestamp` is **absent from the entire v2.10.1 module** (A8).
 Six production call sites, all in `collector/batcher.go` on the
 checkpoint / batching boundary path (A3).
 
-Introduce `oplog.CompareTimestamp` in `oplog/raw_timestamp.go` (which already
-owns `ExtractRawTimestamp` and is imported by `collector`). Pre-flip it delegates
-to `primitive.CompareTimestamp`; the flip replaces the delegation with the
-two-field implementation (compare `T`, then `I`). Introducing it early means the
-six call sites are rewritten and tested while the driver still works.
+No repo-owned helper is needed. v1 deprecates `CompareTimestamp` in favour of the
+method `Timestamp.Compare`, and **both driver lines implement that method
+identically** (A14) — same `Equal` / `Before` switch, same -1/0/+1 contract. So
+the fix is `primitive.CompareTimestamp(a, b)` → `a.Compare(b)`, which compiles on
+v1 today and on v2 after the flip, with provably unchanged semantics.
+
+Adding a wrapper would be an abstraction with a single caller pattern and no
+behaviour of its own; it is deliberately not introduced.
 
 ### L0 — the atomic mechanical flip
 
@@ -183,8 +186,7 @@ Everything that cannot be expressed on both drivers at once:
 4. `bsoncodec` / `bsonrw` → `bson` in `tools/pre-split/pre_split.go`; v2 merges
    those packages into `bson` and removes `RegistryBuilder`.
 5. `mongo.Connect(ctx, opts)` → `mongo.Connect(opts)` (P1's residue).
-6. P5's delegation swapped to the local implementation.
-7. `go.mod`: require `go.mongodb.org/mongo-driver/v2 v2.10.1`, raise the go
+6. `go.mod`: require `go.mongodb.org/mongo-driver/v2 v2.10.1`, raise the go
    directive to `1.25.0`, drop the v1 require. `tools/go.mod` separately.
 
 **What does NOT change:** `bson.D` / `M` / `A` / `E` / `Raw` / `RawValue` /
@@ -289,7 +291,7 @@ assumption into evidence.
 
 | Anchor | Red before | Green after |
 |---|---|---|
-| `oplog.CompareTimestamp` | table-driven boundary cases: equal `T` differing `I`, cross-second, zero value | P5 |
+| timestamp ordering at the batcher boundary | table-driven cases pinning the -1/0/+1 contract: equal `T` differing `I`, cross-second, zero value | P5 |
 | read-concern boundary | unknown non-empty value must error, not silently drop | P3 |
 | connection factory | assert the options actually handed to the driver for each connectMode × concern combination | P1–P3 |
 | `DecodeBytes` → `Raw` | each of the 4 callers keeps its original lookup semantics | P4 |

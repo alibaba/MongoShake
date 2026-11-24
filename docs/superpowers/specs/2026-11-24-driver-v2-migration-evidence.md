@@ -26,6 +26,7 @@ All measurements were taken on worktree
 | A11 | Prior driver-migration defect precedent: commit `21e6d12` (#1042) — mgo wrote ckpt as BSON timestamp(0x11), go-driver refused to decode into int64, failure in `Get()` before `Update()` so rerunning full sync cannot clear it | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` section [9] |
 | A12 | Explicit non-verification list: no live pre-4.4 handshake experiment, no byte-level BSON equivalence measurement, no exhaustive options/bson API diff, no official migration guide consulted | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` section [10] |
 | A13 | Cross-driver probe (both drivers required in one scratch module): `readconcern.Local()`/`Majority()` marshal identically; `writeconcern.Majority()` differs under *generic* struct marshaling (v2 emits `journal: null`) but the wire format is identical because v2's dedicated `MarshalBSONWriteConcern` only appends `j` when `Journal != nil`. Consequence: tests must compare against the same version's constructor, not via `bson.Marshal` | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` section [11] |
+| A14 | `Timestamp.Compare` exists on both driver lines with byte-identical implementations (same `Equal`/`Before` switch, same -1/0/+1 contract); v1 marks the free function `CompareTimestamp` deprecated in favour of it. So P5 needs no repo-owned helper | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` section [12] |
 
 ## Correction log
 
