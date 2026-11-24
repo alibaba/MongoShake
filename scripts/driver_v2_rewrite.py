@@ -12,8 +12,12 @@ sits directly on a `case` clause whose expression it rewrites (including on a
 continuation line of a multi-line case list). Those are restored verbatim, and a
 postcondition raises if any comment text was lost (see restore_case_comments).
 Import surgery is line-based and confined to import specs (block form and
-single-line form); it raises rather than guess on an aliased primitive/bsontype
-import or when a needed bson import cannot be placed.
+single-line form); drop / path-rewrite / has_bson decisions read only the
+regex-captured quoted path, never the trailing comment, and the bson import is
+inserted at a lexer-identified import line, never by a full-text search. It
+raises rather than guess on an aliased primitive/bsontype import, on a dropped
+import whose trailing comment would be lost, or when a needed bson import cannot
+be placed.
 
 Both modes run the *same* transform() over the file text; --apply only decides
 whether the result is written back. The dry run therefore reports exactly what
@@ -213,10 +217,12 @@ def restore_case_comments(before, after):
 # Import-spec shapes. Surgery is confined to lines matching these, so a
 # comment or string literal carrying a driver path is never touched.
 # `alias` also matches a dot import, whose bare selectors are not rewritten.
+# `path` is the quoted import path and `comment` the trailing comment; every
+# drop / rewrite / has_bson decision reads ONLY `path`, never the comment.
 IMPORT_SPEC = re.compile(
-    r'^(?:(?P<alias>[A-Za-z_]\w*|\.)[ \t]+)?"[^"\n]*"[ \t]*(?://.*|/\*.*\*/)?$')
+    r'^(?:(?P<alias>[A-Za-z_]\w*|\.)[ \t]+)?(?P<path>"[^"\n]*")[ \t]*(?P<comment>//.*|/\*.*\*/)?$')
 SINGLE_IMPORT = re.compile(
-    r'^import[ \t]+(?:(?P<alias>[A-Za-z_]\w*|\.)[ \t]+)?"[^"\n]*"[ \t]*(?://.*|/\*.*\*/)?$')
+    r'^import[ \t]+(?:(?P<alias>[A-Za-z_]\w*|\.)[ \t]+)?(?P<path>"[^"\n]*")[ \t]*(?P<comment>//.*|/\*.*\*/)?$')
 BLOCK_OPEN = re.compile(r'^import[ \t]*\([ \t]*(?://.*|/\*.*\*/)?$')
 BLOCK_CLOSE = re.compile(r'^\)[ \t]*(?://.*|/\*.*\*/)?$')
 
@@ -245,6 +251,10 @@ def rewrite_imports(text):
     lines = text.split("\n")
     interior = literal_interior_lines(text)
     out, in_block, has_bson, dropped = [], False, False, False
+    # Insertion anchors are the *real* import lines the lexer identified, kept as
+    # indices into `out`. A dropped spec is never appended, so it cannot become an
+    # anchor; a full-text search would instead land inside a comment or raw string.
+    block_open_idx, single_idx = None, None
     for i, line in enumerate(lines):
         stripped = line.strip()
         if i in interior:
@@ -252,6 +262,8 @@ def rewrite_imports(text):
             continue
         if not in_block and BLOCK_OPEN.match(stripped):
             in_block = True
+            if block_open_idx is None:
+                block_open_idx = len(out)
             out.append(line)
             continue
         if in_block and BLOCK_CLOSE.match(stripped):
@@ -260,32 +272,51 @@ def rewrite_imports(text):
             continue
         m = IMPORT_SPEC.match(stripped) if in_block else SINGLE_IMPORT.match(stripped)
         if m:
-            if any(d in stripped for d in DROP_IMPORTS):
+            # Every decision reads ONLY the captured quoted path, never the
+            # trailing comment or any other part of the line.
+            path = m.group("path")
+            if path in DROP_IMPORTS:
                 if m.group("alias"):
                     raise RuntimeError(
                         f"cannot drop aliased import {stripped!r}: its selectors "
                         "are not covered by the symbol rules; rewrite by hand")
+                if m.group("comment"):
+                    raise RuntimeError(
+                        f"cannot drop import {stripped!r}: it carries a trailing "
+                        f"comment {m.group('comment')!r} that dropping the line "
+                        "would silently lose; move the comment by hand")
                 dropped = True
                 continue
-            if OLD_PREFIX in stripped and NEW_PREFIX not in stripped:
-                line = line.replace(OLD_PREFIX, NEW_PREFIX)
-            if any(b in stripped for b in BSON_IMPORTS):
+            if OLD_PREFIX in path and NEW_PREFIX not in path:
+                # Rewrite inside the path span only; the comment is never touched.
+                lead = len(line) - len(line.lstrip())
+                s, e = lead + m.start("path"), lead + m.end("path")
+                line = line[:s] + path.replace(OLD_PREFIX, NEW_PREFIX) + line[e:]
+            if path in BSON_IMPORTS:
                 has_bson = True
+            if not in_block and single_idx is None:
+                single_idx = len(out)
         out.append(line)
     text = "\n".join(out)
-    # If the file now uses bson.X but has no bson import, add one.
+    # If the file now uses bson.X but has no bson import, add one at a real anchor.
     if dropped and not has_bson and re.search(r"\bbson\.", text):
-        text = re.sub(r"(import \(\n)", r'\1\t"go.mongodb.org/mongo-driver/v2/bson"\n',
-                      text, count=1)
-        if '"go.mongodb.org/mongo-driver/v2/bson"' not in text:
-            # single-import form: import "x"  ->  import ( "x" "bson" )
-            text = re.sub(r'import ("[^\"]+")\n',
-                          r'import (\n\t\1\n\t"go.mongodb.org/mongo-driver/v2/bson"\n)\n',
-                          text, count=1)
-        if '"go.mongodb.org/mongo-driver/v2/bson"' not in text:
+        bson_spec = '\t"go.mongodb.org/mongo-driver/v2/bson"'
+        placed = False
+        if block_open_idx is not None:
+            out.insert(block_open_idx + 1, bson_spec)
+            placed = True
+        elif single_idx is not None:
+            sm = SINGLE_IMPORT.match(out[single_idx].strip())
+            if sm.group("alias") is None and sm.group("comment") is None:
+                # single-import form: import "x"  ->  import ( "x" "bson" )
+                out[single_idx:single_idx + 1] = [
+                    "import (", "\t" + sm.group("path"), bson_spec, ")"]
+                placed = True
+        if not placed:
             raise RuntimeError("dropped a primitive/bsontype import but found no "
                                "import block or single import to attach the bson "
                                "import to; add it by hand")
+        text = "\n".join(out)
     return text
 
 
