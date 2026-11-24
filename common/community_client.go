@@ -162,7 +162,7 @@ func (conn *MongoCommunityConn) HasOplogNs(queryCondition bson.M) bool {
 func (conn *MongoCommunityConn) AcquireReplicaSetName() string {
 
 	res, err := conn.Client.Database("admin").
-		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).Raw()
 	if err != nil {
 		l.Logger.Warnf("Replica set name not found in system.replset: %v", err)
 		return ""
@@ -292,7 +292,7 @@ func isIndexScanSkipError(err error) bool {
 func (conn *MongoCommunityConn) CurrentDate() primitive.Timestamp {
 
 	res, _ := conn.Client.Database("admin").
-		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).Raw()
 
 	t, i, ok := res.Lookup("operationTime").TimestampOK()
 	if !ok {
@@ -305,7 +305,7 @@ func (conn *MongoCommunityConn) CurrentDate() primitive.Timestamp {
 
 func (conn *MongoCommunityConn) IsTimeSeriesCollection(dbName string, collName string) bool {
 	res, _ := conn.Client.Database(dbName).
-		RunCommand(conn.ctx, bson.D{{"collStats", collName}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"collStats", collName}}).Raw()
 
 	_, timeseries := res.Lookup("timeseries").DocumentOK()
 
