@@ -360,3 +360,45 @@ func CompareTimestamp(tp, tp2 Timestamp) int {
 
 CONCLUSION: P5 is `primitive.CompareTimestamp(a, b)` -> `a.Compare(b)`. Valid on
 both driver lines, semantics provably unchanged, no repo-owned helper required.
+
+================================================================================
+[13] bson.M (map) encoding order is unsorted on BOTH lines — byte identity is
+     unachievable for any payload containing a multi-key map
+================================================================================
+Discovered while implementing the golden corpus: the `update_all_pointers` case
+has a two-key `UniqueIndexes bson.M`, and its re-encoding was flaky on v1 itself
+(20 repeated runs: ExtJSON assertion failed 18, round-trip failed 1; the other
+three cases passed 20/20).
+
+$ sed -n '125,150p' v1.17.9/bson/bsoncodec/map_codec.go
+func (mc *MapCodec) mapEncodeValue(...) error {
+	...
+	keys := val.MapKeys()
+	for _, key := range keys {
+		keyStr, err := mc.encodeKey(key, ec.stringifyMapKeysWithFmt)
+	...
+$ sed -n '78,100p' v2@v2.10.1/bson/map_codec.go
+func (mc *mapCodec) encodeMapElements(...) error {
+	...
+	keys := val.MapKeys()
+	for _, key := range keys {
+		keyStr, err := mc.encodeKey(key, ec.stringifyMapKeysWithFmt)
+	...
+$ grep -n 'sort\.' v1.17.9/bson/bsoncodec/map_codec.go v2@v2.10.1/bson/map_codec.go
+(no matches — neither line sorts map keys)
+
+Go randomizes map iteration order, so a multi-key bson.M encodes in a different
+key order on different runs of the SAME driver. The observed difference was
+confined to the `uk` subdocument key order: golden BSON {x:1,_id:1} vs
+re-encoded {_id:1,x:1}; golden ExtJSON "_id","x" vs "x","_id".
+
+CONSEQUENCES for the design:
+- A byte-identity gate is only achievable for payloads whose documents are all
+  ordered (bson.D). ParsedLog's Object / Query / DocumentKey are bson.D;
+  UniqueIndexes is the only map field.
+- The spec invariant "downstream-visible ExtJSON bytes must not change" must be
+  restated: ordered-document bytes must not change; map key order is unspecified
+  behaviour on both lines and was never stable.
+- Adopted resolution (owner decision): layered assertions. Byte identity for
+  cases without multi-key maps; semantic equality (decode then compare) for a
+  dedicated multi-key-map case, so that path keeps coverage.

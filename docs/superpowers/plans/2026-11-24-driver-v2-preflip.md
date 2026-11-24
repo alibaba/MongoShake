@@ -607,6 +607,10 @@ import (
 type corpusCase struct {
 	name string
 	log  ParsedLog
+	// semantic marks a payload containing a multi-key bson.M. Neither driver
+	// line sorts map keys, so its byte order is random even on the same driver;
+	// such cases compare values, not bytes.
+	semantic bool
 }
 
 func corpusDir(t *testing.T) string {
@@ -643,7 +647,7 @@ func corpusCases() []corpusCase {
 	withPtrs.MultiOpType = intp(1)
 	withPtrs.Query = bson.D{{Key: "_id", Value: int32(1)}}
 	withPtrs.DocumentKey = bson.D{{Key: "_id", Value: int32(1)}}
-	withPtrs.UniqueIndexes = bson.M{"x": int32(1), "_id": int32(1)}
+	withPtrs.UniqueIndexes = bson.M{"x": int32(1)}
 	withPtrs.LSID = bson.Raw(lsid)
 	withPtrs.PrevOpTime = bson.Raw(prev)
 	withPtrs.UI = &primitive.Binary{Subtype: 0x04, Data: []byte("abcdef0123456789")}
@@ -665,11 +669,15 @@ func corpusCases() []corpusCase {
 		{Key: "nested", Value: bson.D{{Key: "b", Value: bson.D{{Key: "c", Value: int32(3)}}}}},
 	}
 
+	multiKeyUK := withPtrs
+	multiKeyUK.UniqueIndexes = bson.M{"x": int32(1), "_id": int32(1), "z": int32(3)}
+
 	return []corpusCase{
-		{"insert_minimal", base},
-		{"update_all_pointers", withPtrs},
-		{"zero_timestamp", zeroTs},
-		{"rich_bson_types", richTypes},
+		{name: "insert_minimal", log: base},
+		{name: "update_all_pointers", log: withPtrs},
+		{name: "zero_timestamp", log: zeroTs},
+		{name: "rich_bson_types", log: richTypes},
+		{name: "multi_key_uk", log: multiKeyUK, semantic: true},
 	}
 }
 
@@ -711,7 +719,7 @@ MSHAKE_GEN_CORPUS=1 go test ./oplog -run TestGenerateDriverCorpus -count=1 -v
 ls oplog/testdata/driver_corpus/
 ```
 
-Expected: PASS, and 8 files (4 `.bson` + 4 `.extjson`).
+Expected: PASS, and 10 files (5 `.bson` + 5 `.extjson`).
 
 **Do not proceed if `go.mod` no longer pins v1** — the whole point is that these
 bytes come from the old driver.
@@ -724,6 +732,7 @@ Create `oplog/corpus_compat_test.go`:
 package oplog
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -734,9 +743,10 @@ import (
 )
 
 // The disk queue (collector/syncer.go) round-trips ParsedLog through
-// bson.Marshal/Unmarshal, and the Kafka tunnel emits MarshalExtJSON. Both must
-// stay byte-identical across the driver migration, or a restart after upgrade
-// loses data or changes the downstream wire format.
+// bson.Marshal/Unmarshal, and the Kafka tunnel emits MarshalExtJSON. Ordered
+// documents must stay byte-identical across the driver migration, or a restart
+// after upgrade loses data or changes the downstream wire format. Multi-key maps
+// are compared semantically: neither driver line sorts map keys (A15).
 func TestDriverCorpusRoundTrip(t *testing.T) {
 	dir := corpusDir(t)
 	for _, c := range corpusCases() {
@@ -747,6 +757,10 @@ func TestDriverCorpusRoundTrip(t *testing.T) {
 			var got ParsedLog
 			require.NoError(t, bson.Unmarshal(golden, &got), "v2 must decode v1-written bytes")
 
+			if c.semantic {
+				assert.Equal(t, c.log, got, "multi-key map payload must round-trip by value")
+				return
+			}
 			remarshalled, err := bson.Marshal(got)
 			require.NoError(t, err)
 			assert.Equal(t, golden, remarshalled, "re-encoding must be byte-identical")
@@ -763,6 +777,14 @@ func TestDriverCorpusExtJSON(t *testing.T) {
 
 			ext, err := bson.MarshalExtJSON(c.log, true, true)
 			require.NoError(t, err)
+
+			if c.semantic {
+				var want, got interface{}
+				require.NoError(t, json.Unmarshal(golden, &want))
+				require.NoError(t, json.Unmarshal(ext, &got))
+				assert.Equal(t, want, got, "downstream-visible ExtJSON must not change by value")
+				return
+			}
 			assert.Equal(t, string(golden), string(ext), "downstream-visible ExtJSON must not change")
 		})
 	}
@@ -774,11 +796,14 @@ func TestDriverCorpusExtJSON(t *testing.T) {
 ```bash
 export PATH=/opt/homebrew/bin:$PATH
 go test ./oplog -run 'TestDriverCorpus' -count=1 -v
+go test ./oplog -run 'TestDriverCorpus' -count=5
 gofmt -l oplog/corpus_gen_test.go oplog/corpus_compat_test.go
 ```
 
-Expected: all 8 subtests PASS on v1. This is the baseline that must still hold
-after the flip; a failure there is a genuine red and blocks the flip.
+Expected: all 10 subtests PASS on v1, and the `-count=5` repeat is **also fully
+green**. The repeat is mandatory, not optional: the first version of this corpus
+passed once by luck and then failed 18 of 20 runs because a multi-key map's byte
+order is random (A15). A single green run does not establish determinism.
 
 Every value in `corpusCases()` is deterministic — the ObjectID is a fixed byte
 array and the DateTime is built from a fixed Unix second — so the corpus is
