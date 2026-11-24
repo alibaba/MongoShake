@@ -32,44 +32,52 @@ func NewMongoCommunityConn(url string, connectMode string, timeout bool, readCon
 	return newMongoCommunityConnWithMonitor(url, connectMode, timeout, readConcern, writeConcern, sslRootFile, nil)
 }
 
-func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bool, readConcern,
-	writeConcern string, sslRootFile string, monitor *event.CommandMonitor) (*MongoCommunityConn, error) {
-
-	// URL encoding at first
-	encodedURL, err := EncodeMongoURI(url)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encode MongoDB URL: %v", err)
+// readConcernFor maps a concern level to a constructor. Driver v2 removes
+// readconcern.New(Level(...)), so only named levels can be expressed.
+func readConcernFor(level string) (*readconcern.ReadConcern, error) {
+	switch level {
+	case ReadWriteConcernDefault:
+		return nil, nil
+	case ReadWriteConcernLocal:
+		return readconcern.Local(), nil
+	case ReadWriteConcernMajority:
+		return readconcern.Majority(), nil
+	case ReadWriteConcernLinearizable:
+		return readconcern.Linearizable(), nil
+	case ReadWriteConcernAvailable:
+		return readconcern.Available(), nil
+	case "snapshot":
+		return readconcern.Snapshot(), nil
+	default:
+		return nil, fmt.Errorf("unsupported read concern %q", level)
 	}
-	l.Logger.Debugf("encodedURL:[%v]", encodedURL)
+}
+
+func buildClientOptions(encodedURL, connectMode string, timeout bool, readConcern,
+	writeConcern, sslRootFile string) (*options.ClientOptions, error) {
 
 	clientOps := options.Client().ApplyURI(encodedURL)
-	clientOps.SetMonitor(monitor)
-	//clientOps := options.Client().ApplyURI(url)
 
-	// tls tlsInsecure + tlsCaFile
 	if sslRootFile != "" {
 		tlsConfig, err := NewChainVerifyingTLSConfig(sslRootFile)
 		if err != nil {
 			return nil, fmt.Errorf("load rootCaFile[%v] failed: %v", sslRootFile, err)
 		}
-
 		clientOps.SetTLSConfig(tlsConfig)
 	}
 
-	// read concern
-	switch readConcern {
-	case ReadWriteConcernDefault:
-	default:
-		clientOps.SetReadConcern(readconcern.New(readconcern.Level(readConcern)))
+	rc, err := readConcernFor(readConcern)
+	if err != nil {
+		return nil, err
+	}
+	if rc != nil {
+		clientOps.SetReadConcern(rc)
 	}
 
-	// write concern
-	switch writeConcern {
-	case ReadWriteConcernMajority:
-		clientOps.SetWriteConcern(writeconcern.New(writeconcern.WMajority()))
+	if writeConcern == ReadWriteConcernMajority {
+		clientOps.SetWriteConcern(writeconcern.Majority())
 	}
 
-	// read pref
 	readPreference := readpref.Primary()
 	switch connectMode {
 	case VarMongoConnectModePrimary:
@@ -86,12 +94,30 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 	}
 	clientOps.SetReadPreference(readPreference)
 
-	// set timeout
 	if !timeout {
 		clientOps.SetConnectTimeout(0)
 	} else {
 		clientOps.SetConnectTimeout(20 * time.Minute)
 	}
+
+	return clientOps, nil
+}
+
+func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bool, readConcern,
+	writeConcern string, sslRootFile string, monitor *event.CommandMonitor) (*MongoCommunityConn, error) {
+
+	// URL encoding at first
+	encodedURL, err := EncodeMongoURI(url)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode MongoDB URL: %v", err)
+	}
+	l.Logger.Debugf("encodedURL:[%v]", encodedURL)
+
+	clientOps, err := buildClientOptions(encodedURL, connectMode, timeout, readConcern, writeConcern, sslRootFile)
+	if err != nil {
+		return nil, err
+	}
+	clientOps.SetMonitor(monitor)
 
 	//clientOps.SetMaxConnIdleTime(1 * time.Hour)
 
