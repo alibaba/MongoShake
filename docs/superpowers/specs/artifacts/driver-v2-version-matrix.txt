@@ -477,6 +477,57 @@ Repo usage surface actually needed (measured across the 6 importing test files):
            indexes 0/1/7/99). CommandError: only Code + Message.
 
 ================================================================================
+[17] bsontype -> bson is NOT a plain rename: constants gain a Type prefix
+================================================================================
+$ grep -rho 'bsontype\.[A-Za-z0-9_]*' --include='*.go' . | sort -u
+bsontype.Array
+bsontype.CodeWithScope
+bsontype.EmbeddedDocument
+bsontype.Null
+bsontype.Type
+
+$ grep -n 'Array\|EmbeddedDocument\|Null\|CodeWithScope' v1.17.9/bson/bsontype/bsontype.go
+17:	EmbeddedDocument Type = 0x03
+18:	Array            Type = 0x04
+24:	Null             Type = 0x0A
+29:	CodeWithScope    Type = 0x0F
+=> v1 bsontype names carry NO prefix.
+
+$ sed -n '39,50p' v2@v2.10.1/bson/types.go
+const (
+	TypeDouble           Type = 0x01
+	TypeString           Type = 0x02
+	TypeEmbeddedDocument Type = 0x03
+	TypeArray            Type = 0x04
+	...
+	TypeNull             Type = 0x0A
+=> v2 merged them into bson WITH a Type prefix.
+
+$ grep -rn 'TypeArray\|TypeNull' v1.17.9/bson/*.go
+bson/types.go:18:	TypeArray            = bsontype.Array
+bson/types.go:24:	TypeNull             = bsontype.Null
+=> v1's bson package already exposed the prefixed aliases.
+
+CORRECT REWRITE RULES:
+  bsontype.Array            -> bson.TypeArray
+  bsontype.EmbeddedDocument -> bson.TypeEmbeddedDocument
+  bsontype.Null             -> bson.TypeNull
+  bsontype.CodeWithScope    -> bson.TypeCodeWithScope
+  bsontype.Type             -> bson.Type        (the type itself, NO prefix)
+
+A naive `bsontype.X -> bson.X` rule would produce undefined symbols. Contrast
+with primitive.X -> bson.X, which IS a plain rename.
+
+================================================================================
+[18] v2 has no SetDeployment setter; AddResponses confirmed
+================================================================================
+$ grep -c 'func (c \*ClientOptions) SetDeployment' v2@v2.10.1/mongo/options/clientoptions.go
+0
+$ grep -n 'func (md \*MockDeployment) AddResponses' v2@v2.10.1/x/mongo/driver/drivertest/opmsg_deployment.go
+214:func (md *MockDeployment) AddResponses(responses ...bson.D) {
+=> a repo-owned mock harness must assign the exported Deployment field directly.
+
+================================================================================
 [14] SetConnectTimeout(0) = "no added dial timeout" on BOTH lines (source-verified)
 ================================================================================
 Closes the design-spec risk row for common/community_client.go:84 (baseline a6f2f3c
