@@ -1,0 +1,263 @@
+Go driver v1.17.9 vs v2.x — source-verified compatibility and API facts
+Collected: 2026-11-24, via Bash tool (read-only greps over the Go module cache)
+Module cache root: /Users/zhongli/go/pkg/mod/go.mongodb.org
+Versions downloaded with: /opt/homebrew/bin/go mod download go.mongodb.org/mongo-driver/v2@<v>
+Note: transcription of console outputs observed in-session. All greps re-runnable.
+      No live-server handshake experiment was performed (see [10]).
+
+================================================================================
+[1] Go directive per v2 release (fetched from goproxy.cn .mod files)
+================================================================================
+$ python3 (urllib to https://goproxy.cn/go.mongodb.org/mongo-driver/v2/@v/<v>.mod)
+version    go directive
+v2.0.0     1.18
+v2.0.1     1.18
+v2.1.0     1.18
+v2.2.0     1.18
+v2.2.1     1.18
+v2.2.2     1.18
+v2.2.3     1.18
+v2.3.0     1.19
+v2.3.1     1.19
+v2.4.0     1.19
+v2.4.1     1.19
+v2.4.2     1.19
+v2.4.3     1.19
+v2.4.4     1.19
+v2.5.0     1.19
+v2.5.1     1.19
+v2.6.0     1.19
+v2.6.1     1.19
+v2.6.2     1.19
+v2.7.0     1.19
+v2.8.0     1.19
+v2.8.1     1.19
+v2.8.2     1.19
+v2.9.0     1.25.0
+v2.9.1     1.25.0
+v2.9.2     1.25.0
+v2.9.3     1.25.0
+v2.10.0    1.25.0
+v2.10.1    1.25.0
+
+================================================================================
+[2] Minimum supported server / wire version, per version
+================================================================================
+$ sed -n '18,30p' mongo-driver@v1.17.9/x/mongo/driver/topology/fsm.go
+var (
+	// MinSupportedMongoDBVersion is the version string for the lowest MongoDB version supported by the driver.
+	MinSupportedMongoDBVersion = "3.6"
+
+	// SupportedWireVersions is the range of wire versions supported by the driver.
+	SupportedWireVersions = description.NewVersionRange(6, 25)
+)
+
+$ grep -E 'MinWireVersion =' <v>/internal/driverutil/description.go
+v2.1.0  	MinWireVersion = 6      (MaxWireVersion = 25)
+v2.2.0  	MinWireVersion = 7
+v2.2.3  	MinWireVersion = 7
+v2.3.1  	MinWireVersion = 7
+v2.4.4  	MinWireVersion = 8
+v2.6.2  	MinWireVersion = 8
+v2.7.0  	MinWireVersion = 8
+v2.8.2  	MinWireVersion = 8      (MaxWireVersion = 25)
+v2.10.1 	MinWireVersion = 9      (MaxWireVersion = 29)
+
+$ grep 'MinSupportedMongoDBVersion =' <v>/x/mongo/driver/topology/fsm.go
+v2.2.0  	MinSupportedMongoDBVersion = "4.0"
+v2.3.1  	MinSupportedMongoDBVersion = "4.0"
+v2.8.2  	MinSupportedMongoDBVersion = "4.2"
+v2.10.1 	MinSupportedMongoDBVersion = "4.4"
+
+Derived matrix (wire 6=3.6, 7=4.0, 8=4.2, 9=4.4):
+  v1.17.9          go 1.21 (repo)   wire 6   server >= 3.6
+  v2.0.0-v2.1.0    go 1.18          wire 6   server >= 3.6
+  v2.2.0-v2.3.1    go 1.18/1.19     wire 7   server >= 4.0
+  v2.4.0-v2.8.2    go 1.19          wire 8   server >= 4.2
+  v2.9.0-v2.10.1   go 1.25.0        wire 9   server >= 4.4
+
+================================================================================
+[3] The floor is enforced fatally, not advisory (v2.10.1)
+================================================================================
+$ grep -n -A8 'SupportedWireVersions.Min' v2@v2.10.1/x/mongo/driver/topology/fsm.go
+150:			if server.WireVersion.Max < SupportedWireVersions.Min {
+151-				f.compatible.Store(false)
+152-				f.compatibilityErr = fmt.Errorf(
+153-					"server at %s reports wire version %d, but this version of the Go driver requires "+
+154-						"at least %d (MongoDB %s)",
+155-					server.Addr.String(),
+156-					server.WireVersion.Max,
+157:					SupportedWireVersions.Min,
+158-					MinSupportedMongoDBVersion,
+159-				)
+160-				f.CompatibilityErr = f.compatibilityErr
+161-				return f.Topology, s
+162-			}
+
+$ grep -n -B3 -A3 'CompatibilityErr' v2@v2.10.1/x/mongo/driver/topology/topology.go
+718:	if desc.CompatibilityErr != nil {
+719:		return nil, desc.CompatibilityErr
+720-	}
+=> every server selection returns the error; no operation can proceed.
+
+================================================================================
+[4] primitive package removed; types relocated into bson (v2.8.2 / v2.10.1)
+================================================================================
+$ grep -n '^func Connect' v2@v2.8.2/mongo/client.go
+111:func Connect(opts ...*options.ClientOptions) (*Client, error)
+   (v1: Connect(ctx context.Context, opts ...*options.ClientOptions))
+
+$ grep -rn '^type Timestamp\|^type Binary\|^type ObjectID' v2@v2.8.2/bson/*.go
+bson/objectid.go:29:type ObjectID [12]byte
+bson/primitive.go:31:type Binary struct {
+bson/primitive.go:150:type Timestamp struct {
+
+================================================================================
+[5] APIs REMOVED in v2.10.1 that the repo uses
+================================================================================
+$ grep -rn 'func CompareTimestamp' v2@v2.10.1/   (whole module)
+(no matches)
+$ grep -rn 'func CompareTimestamp' mongo-driver@v1.17.9/bson/primitive/*.go
+bson/primitive/primitive.go:181:func CompareTimestamp(tp, tp2 Timestamp) int {
+
+$ grep -n 'func (sr \*SingleResult)' v2@v2.10.1/mongo/single_result.go
+73:func (sr *SingleResult) Decode(v any) error {
+94:func (sr *SingleResult) Raw() (bson.Raw, error) {
+107:func (sr *SingleResult) setRdrContents() error {
+136:func (sr *SingleResult) Err() error {
+=> DecodeBytes is absent.
+
+$ grep -n '^func ' v2@v2.10.1/mongo/readconcern/readconcern.go
+27:func Local() *ReadConcern {
+36:func Majority() *ReadConcern {
+45:func Linearizable() *ReadConcern {
+54:func Available() *ReadConcern {
+63:func Snapshot() *ReadConcern {
+=> no New(Level(...)) constructor.
+
+$ ls -d v2@v2.10.1/mongo/integration/mtest v2@v2.10.1/internal/integration/mtest
+v2@v2.10.1/internal/integration/mtest
+=> mtest is internal; external modules cannot import it.
+
+================================================================================
+[6] APIs / paths UNCHANGED in v2.10.1 (repo relies on these)
+================================================================================
+$ ls -d v2@v2.10.1/x/bsonx/bsoncore v2@v2.10.1/x/mongo/driver/connstring
+v2@v2.10.1/x/bsonx/bsoncore
+v2@v2.10.1/x/mongo/driver/connstring
+=> oplog/lazy.go:11 and common/retry_writes_test.go:8 import paths survive.
+
+$ grep -n 'func MarshalExtJSON' v1.17.9/bson/marshal.go v2@v2.10.1/bson/marshal.go
+v1.17.9/bson/marshal.go:295:func MarshalExtJSON(val interface{}, canonical, escapeHTML bool) ([]byte, error) {
+v2@v2.10.1/bson/marshal.go:146:func MarshalExtJSON(val any, canonical, escapeHTML bool) ([]byte, error) {
+=> signature identical (interface{} -> any is source-compatible).
+
+$ grep -rn 'ErrNoDocuments =' v2@v2.10.1/mongo/*.go
+mongo/single_result.go:19:var ErrNoDocuments = errors.New("mongo: no documents in result")
+=> message string identical to v1.
+
+$ grep -rn 'ctx == nil' v2@v2.10.1/mongo/*.go        (first 8)
+mongo/background_context.go:22:	if ctx == nil {
+mongo/change_stream.go:106:	if ctx == nil {
+mongo/change_stream.go:610:	if ctx == nil {
+mongo/change_stream.go:672:	if ctx == nil {
+mongo/client.go:372:	if ctx == nil {
+mongo/client.go:426:	if ctx == nil {
+mongo/client.go:758:	if ctx == nil {
+mongo/client.go:1058:	if ctx == nil {
+$ grep -rn 'ctx == nil' v1.17.9/mongo/*.go           (first 5)
+mongo/background_context.go:22:	if ctx == nil {
+mongo/change_stream.go:106:	if ctx == nil {
+mongo/change_stream.go:580:	if ctx == nil {
+mongo/change_stream.go:633:	if ctx == nil {
+mongo/client.go:312:	if ctx == nil {
+=> both lines guard nil ctx; repo's nil-ctx call sites need no change.
+
+================================================================================
+[7] Mock-server injection is still possible without importing internal/mtest
+================================================================================
+$ grep -n 'Deployment ' v2@v2.10.1/mongo/options/clientoptions.go
+328:	// Deployment specifies a custom deployment to use for the new Client.
+333:	Deployment driver.Deployment
+=> exported field, assignable directly.
+
+$ grep -rn 'SetDeployment' v2@v2.10.1/mongo/
+(no matches)
+$ grep -rn 'func (c \*ClientOptions) SetDeployment' v1.17.9/mongo/options/clientoptions.go
+(no matches)
+=> neither version has a SetDeployment setter; mtest assigns the field directly.
+
+$ grep -rn 'func NewMockDeployment' v2@v2.10.1/x/mongo/driver/drivertest/*.go
+x/mongo/driver/drivertest/opmsg_deployment.go:225:func NewMockDeployment(responses ...bson.D) *MockDeployment {
+=> still on the public x/ path.
+
+$ sed -n '660,700p' v2@v2.10.1/internal/integration/mtest/mongotest.go   (Mock branch)
+	case Mock:
+		clientOpts.PoolMonitor = nil
+		t.mockDeployment = drivertest.NewMockDeployment()
+		clientOpts.Deployment = t.mockDeployment
+		t.Client, err = mongo.Connect(clientOpts)
+
+$ grep -rn 'func CreateSuccessResponse\|func CreateWriteErrorsResponse\|func CreateCommandErrorResponse' \
+    v2@v2.10.1/internal/integration/mtest/*.go
+internal/integration/mtest/deployment_helpers.go:63:func CreateCommandErrorResponse(ce CommandError) bson.D {
+internal/integration/mtest/deployment_helpers.go:81:func CreateWriteErrorsResponse(writeErrorrs ...WriteError) bson.D {
+internal/integration/mtest/deployment_helpers.go:115:func CreateSuccessResponse(elems ...bson.E) bson.D {
+
+$ wc -l v2@v2.10.1/internal/integration/mtest/*.go   (total)
+2750 total
+$ grep -rh 'mongo-driver/v2/internal' v2@v2.10.1/internal/integration/mtest/*.go | sort -u
+	go.mongodb.org/mongo-driver/v2/internal/assert
+	go.mongodb.org/mongo-driver/v2/internal/csfle
+	go.mongodb.org/mongo-driver/v2/internal/failpoint
+	go.mongodb.org/mongo-driver/v2/internal/handshake
+	go.mongodb.org/mongo-driver/v2/internal/integtest
+	go.mongodb.org/mongo-driver/v2/internal/mongoutil
+	go.mongodb.org/mongo-driver/v2/internal/require
+=> copying internal/mtest wholesale would drag 7 internal packages; not viable.
+
+$ head -3 v2@v2.10.1/LICENSE
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+================================================================================
+[8] Repo-side removed-API usage that does NOT exist (no action needed)
+================================================================================
+$ grep -rn 'SetMaxTime\|SetSnapshot\|SetSocketTimeout' --include='*.go' .
+(no matches)
+
+================================================================================
+[9] Prior driver-migration defect precedent (#1042)
+================================================================================
+$ git log -1 --format=%B 21e6d12
+fix: decode checkpoints written by the mgo-based releases (#1042)
+
+The mgo era typed both ckpt and oplog_disk_queue_apply_finish_ts as
+bson.MongoTimestamp, which mgo encodes as a BSON timestamp (0x11). The
+go-driver struct declares int64 and refuses to decode a timestamp into an
+integer, so a collector taking over an existing checkpoint finishes full
+sync and then exits at the incremental handover with "cannot decode
+timestamp into an integer type" followed by "current ckpt context is
+empty". The checkpoint lives on the source by default, so this hits any
+target, not just DocumentDB.
+
+The failure happens in Get() before Update() ever writes, so the stored
+document is never rewritten and rerunning full sync cannot clear it.
+...
+
+================================================================================
+[10] Explicitly NOT verified
+================================================================================
+- No live pre-4.4 server handshake experiment was run. The server floors in [2]
+  come from driver source constants and the fatal error path in [3], not from
+  observed connectivity against a 3.6/4.0/4.2 server.
+- wire-version <-> MongoDB-version mapping is taken from the driver's own
+  MinSupportedMongoDBVersion strings, not from an independent server table.
+- BSON marshal byte-for-byte equivalence between v1 and v2 was NOT measured.
+  Type definitions and IsZero methods were compared statically only. The golden
+  corpus in the design exists precisely because this is unproven.
+- The options.* and bson.* API surface was not diffed exhaustively; only the
+  symbols the repo actually uses were checked.
+- No official v2 migration guide was consulted (github.com is blocked by local
+  network policy; source code was the authority throughout).

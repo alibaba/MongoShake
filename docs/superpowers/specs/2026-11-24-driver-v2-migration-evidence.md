@@ -1,0 +1,43 @@
+# Evidence index — driver v1.17.9 → v2.10.1 migration spec
+
+Companion to `2026-11-24-driver-v2-migration-design.md`. Every numeric or
+behavioural claim in the spec resolves to one of the IDs below, and each ID
+resolves to a retained, re-runnable artifact.
+
+All measurements were taken on worktree
+`/Users/zhongli/GolandProjects/MongoShake-driver-v2`, branch
+`feat-948-driver-v2-migration`, baseline `a6f2f3c` (= `origin/develop` fetched
+2026-11-24). Driver-side facts come from the Go module cache at
+`/Users/zhongli/go/pkg/mod/go.mongodb.org`, downloaded via
+`/opt/homebrew/bin/go mod download`.
+
+| ID | Claim covered | Artifact |
+|---|---|---|
+| A1 | Repo footprint: 126 files referencing the driver, 285 import lines, 47 production / 79 test files, 628 `primitive.*` occurrences across 69 files, 1548 `bson.D`, 6 mtest files / 79 occurrences, 4 `DecodeBytes` sites, 6 `CompareTimestamp` sites, 106 `_test.go` total | `docs/superpowers/specs/artifacts/driver-v2-footprint.txt` section [1] |
+| A2 | Import-path histogram (13 distinct paths, sums to 285); `bsontype` matches 4 files but only 3 are real imports (`collector/filter/orphan_filter.go:17` is a C++ header comment); the two `x/` internal-path references | `docs/superpowers/specs/artifacts/driver-v2-footprint.txt` sections [2][3][4] |
+| A3 | Line-number-verified call sites of removed/changed APIs and of the four persistence/wire surfaces | `docs/superpowers/specs/artifacts/driver-v2-footprint.txt` section [5] |
+| A4 | `readConcern` values actually passed (`""` / `local` / `majority`); the 9 distinct `mtest.*` symbols and their counts | `docs/superpowers/specs/artifacts/driver-v2-footprint.txt` sections [6][7] |
+| A5 | Version pins: `go.mod:3` go 1.21, `:5` toolchain go1.27.3, `:20` driver v1.17.9; `go.work:1` go 1.27.3; `tools/go.mod` go 1.24.5 + driver v1.17.6; CI `go-version-file: go.work`; README:91 already requires Go 1.27.3; worktree `go build ./...` exit 0 | `docs/superpowers/specs/artifacts/driver-v2-footprint.txt` sections [8][9] |
+| A6 | Go directive per v2 release, fetched from goproxy.cn `.mod` files: 1.18 through v2.2.3, 1.19 from v2.3.0 to v2.8.2, 1.25.0 from v2.9.0 onward | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` section [1] |
+| A7 | Minimum server/wire version per driver version, and the fatal enforcement path (the topology fsm sets `CompatibilityErr`, and server selection returns it from every call — both quoted with driver-side file:line in the artifact) | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` sections [2][3] |
+| A8 | APIs removed in v2 that the repo uses: `CompareTimestamp` (absent from the whole v2.10.1 module), `SingleResult.DecodeBytes`, `readconcern.New(Level(...))`, `mtest` moved to `internal/` | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` section [5] |
+| A9 | APIs/paths unchanged in v2.10.1: `x/bsonx/bsoncore`, `x/mongo/driver/connstring`, `MarshalExtJSON(val, canonical, escapeHTML)`, `ErrNoDocuments` message string, nil-ctx guards in both v1 and v2 | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` section [6] |
+| A10 | Mock-server injection still feasible without internal packages: `ClientOptions.Deployment` is an exported field and `drivertest.NewMockDeployment` is on the public `x/` path (both quoted with driver-side file:line in the artifact); copying `internal/mtest` wholesale is not viable (2750 lines, 7 internal deps); driver license is Apache-2.0 | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` section [7] |
+| A11 | Prior driver-migration defect precedent: commit `21e6d12` (#1042) — mgo wrote ckpt as BSON timestamp(0x11), go-driver refused to decode into int64, failure in `Get()` before `Update()` so rerunning full sync cannot clear it | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` section [9] |
+| A12 | Explicit non-verification list: no live pre-4.4 handshake experiment, no byte-level BSON equivalence measurement, no exhaustive options/bson API diff, no official migration guide consulted | `docs/superpowers/specs/artifacts/driver-v2-version-matrix.txt` section [10] |
+
+## Correction log
+
+The three research subagents initially measured the **main checkout**
+(`/Users/zhongli/GolandProjects/MongoShake`, then on branch
+`fix-1046-oplog-first-read-gap` at `0e90b74`), which reported 117 files / 265
+import lines / 616 `primitive.*` / 1458 `bson.D` / 96 test files. Those numbers
+are **stale for this work**. Every count in the spec was re-measured on the
+worktree baseline `a6f2f3c` and the values in A1 supersede them.
+
+One subagent inference was also corrected by direct measurement: it was
+initially assumed that v2.8.2 still supported MongoDB 3.6 (because its Go floor
+is unchanged). Section [2] of the version-matrix artifact shows v2.8.2 already
+requires wire 8 / MongoDB 4.2. The server-floor cliff therefore begins at
+**v2.2.0**, not at v2.9.0 — the Go-floor cliff and the server-floor cliff are
+two different boundaries.
