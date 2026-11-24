@@ -249,12 +249,15 @@ In `common/community_client.go` replace `.DecodeBytes()` with `.Raw()` at lines 
 ```bash
 export PATH=/opt/homebrew/bin:$PATH
 go build ./...
-grep -rn 'DecodeBytes' --include='*.go' .    # expect: no matches
+grep -rn '\.DecodeBytes(' --include='*.go' .    # expect: no matches (comments may name it)
 go test ./common -run TestRawResultCallers -count=1
 gofmt -l common/community_client.go common/db_opertion.go common/raw_result_test.go
 ```
 
-Expected: build OK, zero `DecodeBytes` matches, test `ok`, gofmt empty.
+Expected: build OK, zero `DecodeBytes` **call sites**, test `ok`, gofmt empty.
+Grep for the call form, not the bare identifier: the guard test's comment names
+`DecodeBytes` on purpose, and a bare-identifier gate would trip on it. The same
+applies to any later flip-stage gate.
 
 - [ ] **Step 5: Commit**
 
