@@ -2,10 +2,9 @@ package main
 
 import (
 	"fmt"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"sort"
 	"strings"
-
-	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
@@ -556,7 +555,7 @@ func checkMasterQuorumOptions() error {
 	if conf.Options.MasterQuorumElectionID == "" {
 		return fmt.Errorf("master_quorum.election_id should be given while master election enabled")
 	}
-	if _, err := primitive.ObjectIDFromHex(conf.Options.MasterQuorumElectionID); err != nil {
+	if _, err := bson.ObjectIDFromHex(conf.Options.MasterQuorumElectionID); err != nil {
 		return fmt.Errorf("master_quorum.election_id should be a valid ObjectID: %v", err)
 	}
 	return nil

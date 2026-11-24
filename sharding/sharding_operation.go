@@ -7,9 +7,8 @@ import (
 	"reflect"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -83,20 +82,20 @@ type DBChunkMap map[string]*ShardCollection
 // namespace is recovered through collectionIndex.resolve, so a single code
 // path serves every version without probing the server.
 type ChunkDoc struct {
-	Ns    string           `bson:"ns"`
-	UUID  primitive.Binary `bson:"uuid"`
-	Min   *bson.Raw        `bson:"min"`
-	Max   *bson.Raw        `bson:"max"`
-	Shard string           `bson:"shard"`
+	Ns    string      `bson:"ns"`
+	UUID  bson.Binary `bson:"uuid"`
+	Min   *bson.Raw   `bson:"min"`
+	Max   *bson.Raw   `bson:"max"`
+	Shard string      `bson:"shard"`
 }
 
 // CollectionDoc is one config.collections document. _id is the namespace
 // string on every version from 4.4 through 8.2, which is what makes the
 // uuid -> namespace reverse lookup possible.
 type CollectionDoc struct {
-	Ns   string           `bson:"_id"`
-	UUID primitive.Binary `bson:"uuid"`
-	Key  bson.D           `bson:"key"`
+	Ns   string      `bson:"_id"`
+	UUID bson.Binary `bson:"uuid"`
+	Key  bson.D      `bson:"key"`
 }
 
 // collectionMeta is a config.collections entry reduced to what chunk
@@ -118,7 +117,7 @@ type collectionIndex struct {
 
 // uuidKey stringifies a Binary so it can be used as a map key —
 // primitive.Binary holds a slice and is therefore not comparable.
-func uuidKey(u primitive.Binary) string {
+func uuidKey(u bson.Binary) string {
 	return hex.EncodeToString(u.Data)
 }
 
@@ -161,7 +160,7 @@ func buildCollectionIndex(docs []CollectionDoc) (*collectionIndex, error) {
 // when present; otherwise the uuid is looked up. An ns that is not in the
 // index still falls through to the uuid, so a chunk carrying a stale ns is
 // resolved rather than dropped.
-func (idx *collectionIndex) resolve(chunkNs string, chunkUUID primitive.Binary) (*collectionMeta, error) {
+func (idx *collectionIndex) resolve(chunkNs string, chunkUUID bson.Binary) (*collectionMeta, error) {
 	if chunkNs != "" {
 		if meta, ok := idx.byNS[chunkNs]; ok {
 			return meta, nil

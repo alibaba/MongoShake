@@ -5,10 +5,9 @@ import (
 	"fmt"
 	"math"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -52,7 +51,7 @@ type ConditionalAnchorStore interface {
 func ckptFilter(name string, expected int64) bson.M {
 	forms := bson.A{
 		bson.M{CheckpointName: name, "ckpt": expected},
-		bson.M{CheckpointName: name, "ckpt": primitive.Timestamp{T: uint32(expected >> 32), I: uint32(expected)}},
+		bson.M{CheckpointName: name, "ckpt": bson.Timestamp{T: uint32(expected >> 32), I: uint32(expected)}},
 	}
 	if expected >= math.MinInt32 && expected <= math.MaxInt32 {
 		forms = append(forms, bson.M{CheckpointName: name, "ckpt": int32(expected)})
@@ -97,7 +96,7 @@ func (ckpt *MongoCheckpoint) CreateIfAbsent(doc bson.M) (*CheckpointContext, boo
 		return nil, false, fmt.Errorf("%s anchor create ensureNetwork failed", ckpt.Name)
 	}
 	res, err := ckpt.client.Client.Database(ckpt.DB).Collection(ckpt.Table).UpdateOne(context.Background(),
-		bson.M{CheckpointName: ckpt.Name}, bson.M{"$setOnInsert": doc}, options.Update().SetUpsert(true))
+		bson.M{CheckpointName: ckpt.Name}, bson.M{"$setOnInsert": doc}, options.UpdateOne().SetUpsert(true))
 	if err != nil {
 		if mongo.IsDuplicateKeyError(err) {
 			// lost the unique-key race: read the winner, never overwrite it

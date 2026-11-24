@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -139,7 +139,7 @@ func (sw *SingleWriter) doUpdateOnInsert(database, collection string, metadata b
 	if upsert {
 		for _, update := range updates {
 
-			opts := options.Update().SetUpsert(true)
+			opts := options.UpdateOne().SetUpsert(true)
 			if bypassDocumentValidationFor(collection) {
 				opts = opts.SetBypassDocumentValidation(true)
 			}
@@ -222,7 +222,7 @@ func (sw *SingleWriter) doUpdateOnInsert(database, collection string, metadata b
 		}
 	} else {
 		for _, update := range updates {
-			opts := options.Update().SetUpsert(false)
+			opts := options.UpdateOne().SetUpsert(false)
 			if bypassDocumentValidationFor(collection) {
 				opts = opts.SetBypassDocumentValidation(true)
 			}
@@ -346,7 +346,7 @@ func (sw *SingleWriter) doUpdate(database, collection string, metadata bson.E, o
 				return oplogErr
 			}
 
-			opts := options.Update()
+			opts := options.UpdateOne()
 			if upsert {
 				opts.SetUpsert(true)
 			}

@@ -10,15 +10,15 @@ import (
 	"time"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/alibaba/MongoShake/v2/collector/ckpt"
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
 	"github.com/alibaba/MongoShake/v2/collector/transform"
 	utils "github.com/alibaba/MongoShake/v2/common"
+	"github.com/alibaba/MongoShake/v2/oplog"
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
 
@@ -492,13 +492,13 @@ func StartIndexSync(indexMap map[utils.NS][]bson.D, toUrl string,
 						}
 						newIndex = append(newIndex, v)
 					}
-					newIndex = append(newIndex, primitive.E{Key: "background", Value: background})
+					newIndex = append(newIndex, bson.E{Key: "background", Value: background})
 					if out := conn.Client.Database(toNS.Database).RunCommand(nil, bson.D{
 						{"createIndexes", toNS.Collection},
 						{"indexes", []bson.D{newIndex}},
 					}); out.Err() != nil {
 						l.Logger.Warnf("Create index %v for ns %v of dest mongodb failed, this index is skipped. %v",
-							newIndex.Map()["name"], ns, out.Err())
+							oplog.GetKey(newIndex, "name"), ns, out.Err())
 					}
 				}
 				l.Logger.Infof("Create indexes for ns %v of dest mongodb finish", toNS)

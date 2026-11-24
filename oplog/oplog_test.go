@@ -5,9 +5,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 func TestRemoveFiled(t *testing.T) {
@@ -266,7 +265,7 @@ func TestGatherApplyOps(t *testing.T) {
 		input := []*PartialLog{
 			{
 				ParsedLog: ParsedLog{
-					Timestamp: primitive.Timestamp{T: 0, I: 1},
+					Timestamp: bson.Timestamp{T: 0, I: 1},
 					Operation: "i",
 					Namespace: "db1.c1",
 					Object: bson.D{
@@ -283,7 +282,7 @@ func TestGatherApplyOps(t *testing.T) {
 			},
 			{
 				ParsedLog: ParsedLog{
-					Timestamp: primitive.Timestamp{T: 0, I: 1},
+					Timestamp: bson.Timestamp{T: 0, I: 1},
 					Operation: "i",
 					Namespace: "db1.c2",
 					Object: bson.D{
@@ -300,7 +299,7 @@ func TestGatherApplyOps(t *testing.T) {
 			},
 			{
 				ParsedLog: ParsedLog{
-					Timestamp: primitive.Timestamp{T: 0, I: 1},
+					Timestamp: bson.Timestamp{T: 0, I: 1},
 					Operation: "i",
 					Namespace: "db2.c2",
 					Object: bson.D{
@@ -317,7 +316,7 @@ func TestGatherApplyOps(t *testing.T) {
 			},
 			{
 				ParsedLog: ParsedLog{
-					Timestamp: primitive.Timestamp{T: 0, I: 1},
+					Timestamp: bson.Timestamp{T: 0, I: 1},
 					Operation: "u",
 					Namespace: "db3.c3",
 					Object: bson.D{
@@ -342,7 +341,7 @@ func TestGatherApplyOps(t *testing.T) {
 		gather, err := GatherApplyOps(input)
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, true, len(gather.Raw) > 0, "should be equal")
-		assert.Equal(t, primitive.Timestamp{T: 0, I: 1}, gather.Parsed.Timestamp, "should be equal")
+		assert.Equal(t, bson.Timestamp{T: 0, I: 1}, gather.Parsed.Timestamp, "should be equal")
 		assert.Equal(t, "admin.$cmd", gather.Parsed.Namespace, "should be equal")
 		assert.Equal(t, "c", gather.Parsed.Operation, "should be equal")
 		assert.Equal(t, bson.D(nil), gather.Parsed.Query, "should be equal")
@@ -362,7 +361,7 @@ func TestPartialLog(t *testing.T) {
 		nr++
 
 		input := bson.M{
-			"ts": primitive.Timestamp{T: 0, I: 1},
+			"ts": bson.Timestamp{T: 0, I: 1},
 			"ns": "a.b",
 			"o": bson.D{
 				bson.E{
@@ -383,7 +382,7 @@ func TestPartialLog(t *testing.T) {
 		output := NewPartialLog(input)
 		assert.Equal(t, &PartialLog{
 			ParsedLog: ParsedLog{
-				Timestamp: primitive.Timestamp{T: 0, I: 1},
+				Timestamp: bson.Timestamp{T: 0, I: 1},
 				Namespace: "a.b",
 				Object: bson.D{
 					bson.E{
@@ -412,7 +411,7 @@ func TestPartialLog(t *testing.T) {
 		assert.Equal(t, bson.D{
 			bson.E{
 				Key:   "ts",
-				Value: primitive.Timestamp{T: 0, I: 1},
+				Value: bson.Timestamp{T: 0, I: 1},
 			},
 			bson.E{
 				Key: "o",
@@ -742,7 +741,7 @@ func TestDiffUpdateOplogToNormal_TimeSeries(t *testing.T) {
 					{Key: "b", Value: bson.D{
 						{Key: "temperature", Value: bson.D{
 							{Key: "o", Value: int32(10)},
-							{Key: "d", Value: primitive.Binary{Subtype: 0, Data: []byte{0x01, 0x02, 0x03}}},
+							{Key: "d", Value: bson.Binary{Subtype: 0, Data: []byte{0x01, 0x02, 0x03}}},
 						}},
 					}},
 				}},

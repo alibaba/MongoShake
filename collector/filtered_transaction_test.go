@@ -22,8 +22,7 @@ import (
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 	"github.com/alibaba/MongoShake/v2/tunnel"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func newFilteredTxnBatcher(t *testing.T, mode string) *Batcher {
@@ -71,16 +70,16 @@ func newFilteredTxnBatcher(t *testing.T, mode string) *Batcher {
 // commit at (...,36), with prevOpTime pointing to the empty prepare.
 func filteredTxnEntry(t *testing.T, inc, prev uint32, txn int64, command bson.D) *oplog.GenericOplog {
 	t.Helper()
-	prevTime := primitive.Timestamp{}
+	prevTime := bson.Timestamp{}
 	term := int64(-1)
 	if prev > 0 {
-		prevTime = primitive.Timestamp{T: 1793302669, I: prev}
+		prevTime = bson.Timestamp{T: 1793302669, I: prev}
 		term = 8
 	}
 	opTerm := int64(8)
 	log := oplog.ParsedLog{
-		Timestamp: primitive.Timestamp{T: 1793302669, I: inc}, Term: &opTerm, Operation: "c", Namespace: "admin.$cmd", Object: command,
-		LSID:      utils.MarshalData(bson.D{{Key: "id", Value: primitive.Binary{Subtype: 4, Data: []byte{0xdf, 0x58, 0x22, 0xe0, 0x25, 0x29, 0x42, 0xb1, 0x9d, 0x8f, 0x4e, 0x2f, 0x17, 0x67, 0x2e, 0xe7}}}}),
+		Timestamp: bson.Timestamp{T: 1793302669, I: inc}, Term: &opTerm, Operation: "c", Namespace: "admin.$cmd", Object: command,
+		LSID:      utils.MarshalData(bson.D{{Key: "id", Value: bson.Binary{Subtype: 4, Data: []byte{0xdf, 0x58, 0x22, 0xe0, 0x25, 0x29, 0x42, 0xb1, 0x9d, 0x8f, 0x4e, 0x2f, 0x17, 0x67, 0x2e, 0xe7}}}}),
 		TxnNumber: &txn, PrevOpTime: utils.MarshalData(bson.D{{Key: "ts", Value: prevTime}, {Key: "t", Value: term}}),
 	}
 	raw, err := bson.Marshal(log)
@@ -93,7 +92,7 @@ func filteredTxnInsert(ns string, id int32) bson.D {
 }
 
 func filteredTxnTs(inc uint32) int64 {
-	return utils.TimeStampToInt64(primitive.Timestamp{T: 1793302669, I: inc})
+	return utils.TimeStampToInt64(bson.Timestamp{T: 1793302669, I: inc})
 }
 
 func TestFilteredTransactionEmptyCompletion(t *testing.T) {
@@ -118,7 +117,7 @@ func TestFilteredTransactionEmptyCompletion(t *testing.T) {
 				if phase != "unprepared_final" {
 					require.Equal(t, filteredTxnTs(33), batcher.OldestUnackedTxnPinTs(0), "retain the empty envelope until the final transaction record")
 					require.Equal(t, filteredTxnTs(33)-1, batcher.syncer.clampCheckpointByTxnPin(filteredTxnTs(35), 0))
-					finalCmd := bson.D{{Key: "commitTransaction", Value: 1}, {Key: "commitTimestamp", Value: primitive.Timestamp{T: 1793302669, I: 34}}}
+					finalCmd := bson.D{{Key: "commitTransaction", Value: 1}, {Key: "commitTimestamp", Value: bson.Timestamp{T: 1793302669, I: 34}}}
 					if phase == "partialTxn" {
 						finalCmd = bson.D{{Key: "applyOps", Value: bson.A{}}}
 					}
@@ -220,7 +219,7 @@ func TestFilteredTransactionEmptyCommitContinuesDDL(t *testing.T) {
 	batcher := newFilteredTxnBatcher(t, "namespace")
 	normal := func(inc uint32) *oplog.GenericOplog {
 		return &oplog.GenericOplog{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-			Timestamp: primitive.Timestamp{T: 1793302669, I: inc}, Operation: "i", Namespace: "settlement.docs",
+			Timestamp: bson.Timestamp{T: 1793302669, I: inc}, Operation: "i", Namespace: "settlement.docs",
 			Object: bson.D{{Key: "_id", Value: int32(inc)}},
 		}}}
 	}
@@ -228,7 +227,7 @@ func TestFilteredTransactionEmptyCommitContinuesDDL(t *testing.T) {
 	prepare := filteredTxnEntry(t, 33, 0, 745, bson.D{{Key: "applyOps", Value: bson.A{}}, {Key: "prepare", Value: true}})
 	commit := filteredTxnEntry(t, 36, 33, 745, bson.D{{Key: "commitTransaction", Value: 1}})
 	ddl := &oplog.GenericOplog{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-		Timestamp: primitive.Timestamp{T: 1793302669, I: 38}, Operation: "c", Namespace: "settlement.$cmd", Object: bson.D{{Key: "drop", Value: "docs"}},
+		Timestamp: bson.Timestamp{T: 1793302669, I: 38}, Operation: "c", Namespace: "settlement.$cmd", Object: bson.D{{Key: "drop", Value: "docs"}},
 	}}}
 	batcher.syncer.logsQueue[0] <- []*oplog.GenericOplog{before, prepare, commit, ddl, after}
 	for i, want := range []*oplog.GenericOplog{before, ddl, after} {

@@ -3,11 +3,10 @@ package executor
 import (
 	"testing"
 
+	"github.com/alibaba/MongoShake/v2/unit_test_common/mtest"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
@@ -43,7 +42,7 @@ func TestBulkUpdateOverlapWindow(t *testing.T) {
 					ParsedLog: oplog.ParsedLog{
 						Operation: "u",
 						Namespace: "target." + collection,
-						Timestamp: primitive.Timestamp{T: 100, I: increment},
+						Timestamp: bson.Timestamp{T: 100, I: increment},
 						Object:    update,
 						Query:     bson.D{{Key: "_id", Value: id}},
 					},
@@ -52,7 +51,7 @@ func TestBulkUpdateOverlapWindow(t *testing.T) {
 			set := bson.D{{Key: "$set", Value: bson.D{{Key: "status.4.state", Value: 1}}}}
 			records := []*OplogRecord{record(1, 1, set), record(2, 2, set), record(3, 3, set)}
 			if tc.applyOps {
-				binary := primitive.Binary{Subtype: 7, Data: []byte{1, 2}}
+				binary := bson.Binary{Subtype: 7, Data: []byte{1, 2}}
 				column := bson.D{{Key: "b", Value: binary}}
 				diff := bson.D{{Key: "sdata", Value: column}}
 				columnUpdate := bson.D{{Key: "$v", Value: int32(2)}, {Key: "diff", Value: diff}}
@@ -79,7 +78,7 @@ func TestBulkUpdateOverlapWindow(t *testing.T) {
 
 			writer := &BulkWriter{conn: &utils.MongoCommunityConn{Client: mt.Client}}
 			if tc.finish != 0 {
-				writer.fullFinishTs = utils.TimeStampToInt64(primitive.Timestamp{T: 100, I: tc.finish})
+				writer.fullFinishTs = utils.TimeStampToInt64(bson.Timestamp{T: 100, I: tc.finish})
 			}
 			err := writer.doUpdate("target", collection, bson.E{}, records, !tc.noUpsert)
 			events := mt.GetAllStartedEvents()

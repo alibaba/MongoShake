@@ -5,8 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func uniqueTestLog(op, ns string, object bson.D) *PartialLog {
@@ -130,7 +129,7 @@ func TestMarkOrderedByDDL(t *testing.T) {
 			hasher := NewUniqueIndexAwareHasher(nil)
 			ddl := uniqueTestLog("c", "db.$cmd", bson.D{
 				{Key: command, Value: "c"},
-				{Key: "indexBuildUUID", Value: primitive.Binary{Subtype: 4, Data: []byte{1, 2, 3, 4}}},
+				{Key: "indexBuildUUID", Value: bson.Binary{Subtype: 4, Data: []byte{1, 2, 3, 4}}},
 				{Key: "indexes", Value: bson.A{
 					bson.D{
 						{Key: "v", Value: 2},

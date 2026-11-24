@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/bsontype"
-	"go.mongodb.org/mongo-driver/x/bsonx/bsoncore"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/x/bsonx/bsoncore"
 )
 
 // ParseRaw decodes oplog metadata while borrowing CRUD payloads from input.
@@ -33,9 +32,9 @@ func ParseRaw(input []byte) (*PartialLog, error) {
 			value := element.Value()
 			var doc bson.Raw
 			switch value.Type {
-			case bsontype.EmbeddedDocument:
+			case bson.TypeEmbeddedDocument:
 				doc = value.Document()
-			case bsontype.Null:
+			case bson.TypeNull:
 			default:
 				return nil, fmt.Errorf("oplog %s must be a document, got %s", key, value.Type)
 			}
@@ -85,9 +84,9 @@ func validateRawDocuments(raw bson.Raw, depth int) error {
 		value := element.Value()
 		var nested bson.Raw
 		switch value.Type {
-		case bsontype.EmbeddedDocument, bsontype.Array:
+		case bsoncore.TypeEmbeddedDocument, bsoncore.TypeArray:
 			nested = bson.Raw(value.Data)
-		case bsontype.CodeWithScope:
+		case bsoncore.TypeCodeWithScope:
 			_, scope, ok := value.CodeWithScopeOK()
 			if !ok {
 				return fmt.Errorf("invalid BSON code with scope")

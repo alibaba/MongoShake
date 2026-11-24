@@ -8,8 +8,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/unit_test_common"
@@ -18,7 +17,7 @@ import (
 func isolateQuorumGlobals(t *testing.T) {
 	t.Helper()
 	oldId, oldMaster := electionObjectId, master
-	UseElectionObjectId(primitive.NewObjectID())
+	UseElectionObjectId(bson.NewObjectID())
 	t.Cleanup(func() {
 		UseElectionObjectId(oldId)
 		master = oldMaster

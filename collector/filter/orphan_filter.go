@@ -5,8 +5,7 @@ import (
 	"encoding/binary"
 	"math"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/oplog"
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
@@ -157,7 +156,7 @@ func ComputeHash(data interface{}) int64 {
 		// keys are vanishingly rare.
 		writeType(BsonTypeNumber)
 		writeI64(int64(rd))
-	case primitive.ObjectID:
+	case bson.ObjectID:
 		writeType(BsonTypeOid)
 		w.Write(rd[:])
 	case bool:
@@ -168,11 +167,11 @@ func ComputeHash(data interface{}) int64 {
 		} else {
 			w.Write([]byte{0x00})
 		}
-	case primitive.DateTime:
+	case bson.DateTime:
 		// BSON Date value is int64 milliseconds since epoch, LE.
 		writeType(BsonTypeDate)
 		writeI64(int64(rd))
-	case primitive.Timestamp:
+	case bson.Timestamp:
 		// BSON Timestamp value layout (per BSON spec / bsonelement.h):
 		// 8 bytes total, low 4 = increment uint32 LE, high 4 = time uint32 LE.
 		// primitive.Timestamp{T: seconds, I: increment} — note the field
@@ -353,9 +352,9 @@ func chunkLt(x, y interface{}) bool {
 
 func getBsonType(x interface{}) (int, interface{}) {
 	switch rx := x.(type) {
-	case primitive.MinKey:
+	case bson.MinKey:
 		return BsonMinKey, nil
-	case primitive.MaxKey:
+	case bson.MaxKey:
 		return BsonMaxKey, nil
 	case float32:
 		return BsonTypeNumber, float64(rx)
@@ -377,16 +376,16 @@ func getBsonType(x interface{}) (int, interface{}) {
 		return BsonTypeInt64, rx
 	case string:
 		return BsonTypeString, rx
-	case primitive.ObjectID:
+	case bson.ObjectID:
 		return BsonTypeOid, rx.Hex()
 	case bool:
 		if rx {
 			return BsonTypeBool, int64(1)
 		}
 		return BsonTypeBool, int64(0)
-	case primitive.DateTime:
+	case bson.DateTime:
 		return BsonTypeDate, int64(rx)
-	case primitive.Timestamp:
+	case bson.Timestamp:
 		// Encode T (seconds) in high 32 bits and I (increment) in low 32 bits.
 		// Must stay uint64 — int64 would overflow to negative when T >= 2^31,
 		// reversing the sort order for timestamps after 2038-01-19.

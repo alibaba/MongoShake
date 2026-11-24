@@ -9,8 +9,7 @@ import (
 	"github.com/mongodb/mongo-tools-common/json"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
@@ -327,7 +326,7 @@ func TestNamespaceFilter(t *testing.T) {
 							{
 								bson.E{Key: "op", Value: "d"},
 								bson.E{Key: "ns", Value: "config.system.sessions"},
-								bson.E{Key: "ui", Value: primitive.Binary{
+								bson.E{Key: "ui", Value: bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -338,7 +337,7 @@ func TestNamespaceFilter(t *testing.T) {
 							{
 								bson.E{Key: "op", Value: "d"},
 								bson.E{Key: "ns", Value: "config.system.sessions"},
-								bson.E{Key: "ui", Value: primitive.Binary{
+								bson.E{Key: "ui", Value: bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -374,7 +373,7 @@ func TestNamespaceFilter(t *testing.T) {
 							{
 								bson.E{Key: "ns", Value: "zz.y"},
 								bson.E{Key: "op", Value: "i"},
-								bson.E{Key: "ui", Value: primitive.Binary{
+								bson.E{Key: "ui", Value: bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -386,7 +385,7 @@ func TestNamespaceFilter(t *testing.T) {
 							{
 								bson.E{Key: "ns", Value: "zz.y"},
 								bson.E{Key: "op", Value: "i"},
-								bson.E{Key: "ui", Value: primitive.Binary{
+								bson.E{Key: "ui", Value: bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -420,7 +419,7 @@ func TestNamespaceFilter(t *testing.T) {
 							{
 								bson.E{Key: "ns", Value: "zl.y"},
 								bson.E{Key: "op", Value: "i"},
-								bson.E{Key: "ui", Value: primitive.Binary{
+								bson.E{Key: "ui", Value: bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -432,7 +431,7 @@ func TestNamespaceFilter(t *testing.T) {
 							{
 								bson.E{Key: "ns", Value: "zl.y"},
 								bson.E{Key: "op", Value: "i"},
-								bson.E{Key: "ui", Value: primitive.Binary{
+								bson.E{Key: "ui", Value: bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -466,7 +465,7 @@ func TestNamespaceFilter(t *testing.T) {
 							bson.D{
 								bson.E{Key: "ns", Value: "zl.y"},
 								bson.E{Key: "op", Value: "i"},
-								bson.E{Key: "ui", Value: primitive.Binary{
+								bson.E{Key: "ui", Value: bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -478,7 +477,7 @@ func TestNamespaceFilter(t *testing.T) {
 							bson.D{
 								bson.E{Key: "ns", Value: "zl.y"},
 								bson.E{Key: "op", Value: "i"},
-								bson.E{Key: "ui", Value: primitive.Binary{
+								bson.E{Key: "ui", Value: bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -518,17 +517,17 @@ func TestNamespaceFilter(t *testing.T) {
 							{
 								bson.E{Key: "op", Value: "d"},
 								bson.E{Key: "ns", Value: "config.system.preimages"},
-								bson.E{Key: "ui", Value: primitive.Binary{
+								bson.E{Key: "ui", Value: bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								}},
 								bson.E{Key: "o", Value: bson.D{
 									bson.E{Key: "_id", Value: bson.D{
-										bson.E{Key: "nsUUID", Value: primitive.Binary{
+										bson.E{Key: "nsUUID", Value: bson.Binary{
 											Subtype: 4,
 											Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 										}},
-										bson.E{Key: "ts", Value: primitive.Timestamp{T: 1758155667, I: 24}},
+										bson.E{Key: "ts", Value: bson.Timestamp{T: 1758155667, I: 24}},
 										bson.E{Key: "applyOpsIndex", Value: 0},
 									}},
 								}},
@@ -536,17 +535,17 @@ func TestNamespaceFilter(t *testing.T) {
 							{
 								bson.E{Key: "op", Value: "d"},
 								bson.E{Key: "ns", Value: "config.system.preimages"},
-								bson.E{Key: "ui", Value: primitive.Binary{
+								bson.E{Key: "ui", Value: bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								}},
 								bson.E{Key: "o", Value: bson.D{
 									bson.E{Key: "_id", Value: bson.D{
-										bson.E{Key: "nsUUID", Value: primitive.Binary{
+										bson.E{Key: "nsUUID", Value: bson.Binary{
 											Subtype: 4,
 											Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 										}},
-										bson.E{Key: "ts", Value: primitive.Timestamp{T: 175855668, I: 2}},
+										bson.E{Key: "ts", Value: bson.Timestamp{T: 175855668, I: 2}},
 										bson.E{Key: "applyOpsIndex", Value: 0},
 									}},
 								}},
@@ -1061,7 +1060,7 @@ func TestOpTypeFilter(t *testing.T) {
 				Object: bson.D{
 					{
 						Key: "applyOps",
-						Value: primitive.A{
+						Value: bson.A{
 							bson.D{
 								bson.E{Key: "op", Value: "i"},
 								bson.E{Key: "ns", Value: "zz.mmm"},
@@ -1490,7 +1489,7 @@ func TestAutologousFilter(t *testing.T) {
 								bson.E{Key: "op", Value: "d"},
 								bson.E{Key: "ns", Value: "config.system.sessions"},
 								bson.E{Key: "o", Value: bson.D{
-									bson.E{Key: "_id", Value: primitive.Binary{
+									bson.E{Key: "_id", Value: bson.Binary{
 										Subtype: 4,
 										Data:    []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10},
 									}},

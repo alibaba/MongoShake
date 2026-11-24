@@ -11,10 +11,9 @@ import (
 	"github.com/mongodb/mongo-tools-common/json"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
@@ -61,12 +60,12 @@ type ListIndexesResult struct {
 
 // DocCollections is for result of config.collections
 type DocCollections struct {
-	ObjectId  string              `bson:"_id"`
-	Timestamp primitive.Timestamp `bson:"timestamp"`
-	Uuid      *primitive.Binary   `bson:"uuid"`
-	ShardKey  bson.D              `bson:"key"`
-	Unique    bool                `bson:"unique"`
-	NoBalance bool                `bson:"noBalance"`
+	ObjectId  string         `bson:"_id"`
+	Timestamp bson.Timestamp `bson:"timestamp"`
+	Uuid      *bson.Binary   `bson:"uuid"`
+	ShardKey  bson.D         `bson:"key"`
+	Unique    bool           `bson:"unique"`
+	NoBalance bool           `bson:"noBalance"`
 }
 
 func marshalData(input bson.M) bson.Raw {
@@ -88,11 +87,8 @@ func newMongoClient(url string) (*mongo.Client, error) {
 	}
 	clientOps := options.Client().ApplyURI(encodedURL)
 
-	client, err := mongo.NewClient(clientOps)
+	client, err := mongo.Connect(clientOps)
 	if err != nil {
-		return nil, fmt.Errorf("new client failed: %v", err)
-	}
-	if err := client.Connect(context.Background()); err != nil {
 		return nil, fmt.Errorf("connect to %s failed: %v", url, err)
 	}
 
@@ -145,9 +141,9 @@ func RunCommand(database, operation string, log *PartialLog, client *mongo.Clien
 		}
 		command = append(command, log.Object[0]) // createIndexes
 		if len(indexes) != 0 {
-			command = append(command, primitive.E{Key: "indexes", Value: indexes})
+			command = append(command, bson.E{Key: "indexes", Value: indexes})
 		} else {
-			command = append(command, primitive.E{
+			command = append(command, bson.E{
 				Key: "indexes",
 				Value: []bson.D{ // only has 1 bson.D
 					innerBsonD,
@@ -213,14 +209,14 @@ func RunCommand(database, operation string, log *PartialLog, client *mongo.Clien
 		var command bson.D
 		for i, ele := range log.Object {
 			if i == 0 {
-				command = append(command, primitive.E{
+				command = append(command, bson.E{
 					Key:   "createIndexes",
 					Value: ele.Value.(string),
 				})
 				nimo.AssertTrue(ele.Key == "commitIndexBuild", "should panic when ele.Name != 'commitIndexBuild'")
 			} else {
 				if ele.Key == "indexes" {
-					command = append(command, primitive.E{
+					command = append(command, bson.E{
 						Key:   "indexes",
 						Value: ele.Value,
 					})
@@ -362,7 +358,7 @@ func RunCommand(database, operation string, log *PartialLog, client *mongo.Clien
 		log.Object = rec // reset log.Object
 
 		var store bson.D
-		store = append(store, primitive.E{
+		store = append(store, bson.E{
 			Key: "applyOps",
 			Value: []bson.D{
 				log.Dump(nil, true),
@@ -1324,8 +1320,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields": bson.M{},
-				"removedFields": primitive.A{},
-				"truncatedArrays": primitive.A{
+				"removedFields": bson.A{},
+				"truncatedArrays": bson.A{
 					bson.M{"field": "arr", "newSize": int32(1)},
 				},
 			},
@@ -1354,7 +1350,7 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 
 		eachVal := GetKey(arrExpr, "$each")
 		assert.NotNil(t, eachVal, "expected $each in arr expression")
-		eachArr, ok := eachVal.(primitive.A)
+		eachArr, ok := eachVal.(bson.A)
 		assert.True(t, ok, "$each should be primitive.A, got %T", eachVal)
 		assert.Equal(t, 0, len(eachArr), "$each should be empty")
 
@@ -1373,8 +1369,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields": bson.M{"keep": "new_value"},
-				"removedFields": primitive.A{},
-				"truncatedArrays": primitive.A{
+				"removedFields": bson.A{},
+				"truncatedArrays": bson.A{
 					bson.M{"field": "arr", "newSize": int32(2)},
 				},
 			},
@@ -1407,8 +1403,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields": bson.M{},
-				"removedFields": primitive.A{"gone"},
-				"truncatedArrays": primitive.A{
+				"removedFields": bson.A{"gone"},
+				"truncatedArrays": bson.A{
 					bson.M{"field": "arr", "newSize": int32(0)},
 				},
 			},
@@ -1432,7 +1428,7 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields": bson.M{"x": int32(1)},
-				"removedFields": primitive.A{},
+				"removedFields": bson.A{},
 			},
 			Ns: bson.M{"db": "db", "coll": "coll"},
 		}
@@ -1459,8 +1455,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields": bson.M{},
-				"removedFields": primitive.A{},
-				"truncatedArrays": primitive.A{
+				"removedFields": bson.A{},
+				"truncatedArrays": bson.A{
 					bson.M{"field": "nested.arr.items", "newSize": int32(3)},
 				},
 			},
@@ -1491,8 +1487,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields": bson.M{},
-				"removedFields": primitive.A{},
-				"truncatedArrays": primitive.A{
+				"removedFields": bson.A{},
+				"truncatedArrays": bson.A{
 					bson.M{"field": "arr1", "newSize": int32(1)},
 					bson.M{"field": "arr2", "newSize": int64(5)},
 				},
@@ -1531,8 +1527,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields":   bson.M{},
-				"removedFields":   primitive.A{},
-				"truncatedArrays": primitive.A{},
+				"removedFields":   bson.A{},
+				"truncatedArrays": bson.A{},
 			},
 			Ns: bson.M{"db": "db", "coll": "coll"},
 		}
@@ -1559,8 +1555,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields":   bson.M{"arr.0": "X"},
-				"removedFields":   primitive.A{},
-				"truncatedArrays": primitive.A{bson.M{"field": "arr", "newSize": int32(100)}},
+				"removedFields":   bson.A{},
+				"truncatedArrays": bson.A{bson.M{"field": "arr", "newSize": int32(100)}},
 			},
 			Ns: bson.M{"db": "db", "coll": "coll"},
 		}
@@ -1581,9 +1577,9 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			OperationType: "update",
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
-				"updatedFields":   bson.M{"arr": primitive.A{"a"}},
-				"removedFields":   primitive.A{},
-				"truncatedArrays": primitive.A{bson.M{"field": "arr", "newSize": int32(1)}},
+				"updatedFields":   bson.M{"arr": bson.A{"a"}},
+				"removedFields":   bson.A{},
+				"truncatedArrays": bson.A{bson.M{"field": "arr", "newSize": int32(1)}},
 			},
 			Ns: bson.M{"db": "db", "coll": "coll"},
 		}
@@ -1603,8 +1599,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields":   bson.M{"arr.0.x": int32(1)},
-				"removedFields":   primitive.A{},
-				"truncatedArrays": primitive.A{bson.M{"field": "arr", "newSize": int32(2)}},
+				"removedFields":   bson.A{},
+				"truncatedArrays": bson.A{bson.M{"field": "arr", "newSize": int32(2)}},
 			},
 			Ns: bson.M{"db": "db", "coll": "coll"},
 		}
@@ -1624,8 +1620,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields":   bson.M{"arrayish": int32(1)},
-				"removedFields":   primitive.A{},
-				"truncatedArrays": primitive.A{bson.M{"field": "arr", "newSize": int32(2)}},
+				"removedFields":   bson.A{},
+				"truncatedArrays": bson.A{bson.M{"field": "arr", "newSize": int32(2)}},
 			},
 			Ns: bson.M{"db": "db", "coll": "coll"},
 		}
@@ -1647,8 +1643,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields": bson.M{"arr.0": "X"},
-				"removedFields": primitive.A{},
-				"truncatedArrays": primitive.A{
+				"removedFields": bson.A{},
+				"truncatedArrays": bson.A{
 					bson.M{"field": "arr", "newSize": int32(2)},
 					bson.M{"field": "other", "newSize": int32(3)},
 				},
@@ -1691,8 +1687,8 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 					DocumentKey:   bson.D{{"_id", "1"}},
 					UpdateDescription: bson.M{
 						"updatedFields":   bson.M{},
-						"removedFields":   primitive.A{},
-						"truncatedArrays": primitive.A{c.entry},
+						"removedFields":   bson.A{},
+						"truncatedArrays": bson.A{c.entry},
 					},
 					Ns: bson.M{"db": "db", "coll": "coll"},
 				}
@@ -1714,7 +1710,7 @@ func TestConvertEvent2Oplog_TruncatedArrays(t *testing.T) {
 			DocumentKey:   bson.D{{"_id", "1"}},
 			UpdateDescription: bson.M{
 				"updatedFields":   bson.M{},
-				"removedFields":   primitive.A{},
+				"removedFields":   bson.A{},
 				"truncatedArrays": "arr",
 			},
 			Ns: bson.M{"db": "db", "coll": "coll"},

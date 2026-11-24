@@ -8,10 +8,9 @@ import (
 	"net/http"
 
 	"github.com/Masterminds/semver/v3"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -129,7 +128,7 @@ func decodeCheckpointTimestamp(v bson.RawValue) (int64, error) {
 	switch v.Type {
 	case bson.TypeTimestamp:
 		t, i := v.Timestamp()
-		return utils.TimeStampToInt64(primitive.Timestamp{T: t, I: i}), nil
+		return utils.TimeStampToInt64(bson.Timestamp{T: t, I: i}), nil
 	case bson.TypeInt64:
 		return v.Int64(), nil
 	case bson.TypeInt32:
@@ -258,7 +257,7 @@ func (ckpt *MongoCheckpoint) Insert(updates *CheckpointContext) error {
 		return fmt.Errorf("%s record ckpt network failed", ckpt.Name)
 	}
 
-	opts := options.Update().SetUpsert(true)
+	opts := options.UpdateOne().SetUpsert(true)
 	filter := bson.M{CheckpointName: ckpt.Name}
 	update := bson.M{"$set": updates}
 
