@@ -966,7 +966,7 @@ accepting them on authority.
 Later plans, each written after this stage lands:
 
 1. **L3** — replace `mtest` in the 6 test files with a repo-owned helper built on `ClientOptions.Deployment` + `drivertest.NewMockDeployment` (A10). Requires reading those 6 files first; their assertion intent must be preserved and mutation-tested.
-2. **L0** — the atomic flip: import-path rewrite, `primitive.*`→`bson.*`, `bsontype.*`→`bson.*`, drop `ctx` from `mongo.Connect`, `go.mod` to v2.10.1 + go 1.25.0. Validated by the corpora from Tasks 5-6 plus the full gate stack. Must also add a golden anchor for the **lazy zero-copy path** (`oplog.ParseRaw` / `objectRaw` borrowing), which Tasks 5-6 deliberately leave uncovered.
+2. **L0** — the atomic flip: import-path rewrite, `primitive.*`→`bson.*`, `bsontype.*`→`bson.*`, drop `ctx` from `mongo.Connect`, `go.mod` to v2.10.1 + go 1.25.0. Validated by the corpora from Tasks 5-6 plus the full gate stack. Must also add a golden anchor for the **lazy zero-copy path** (`oplog.ParseRaw` / `objectRaw` borrowing), which Tasks 5-6 deliberately leave uncovered. **And must remove or replace the second assertion in `oplog/timestamp_compare_test.go`** (the one calling `primitive.CompareTimestamp`): it is a deliberate compile tripwire for the flip, so the flip owns updating it — otherwise L0 goes red in a file that is not part of its mechanical rewrite.
 3. **tools module** — `tools/pre-split/pre_split.go` registry/codec migration, separate `go.mod`.
 4. **G3/G4** — version matrix 4.4/5.0/6.0/7.0/8.0 and the v1→v2 upgrade-takeover end-to-end test.
 5. **Branch split and announcement** — cut the v1 maintenance branch before the flip, define backport rules and an EOL condition, update README and Release Note.
