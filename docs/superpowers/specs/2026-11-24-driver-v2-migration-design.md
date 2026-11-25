@@ -319,6 +319,27 @@ between v1 and v2 has **not** been measured (A12). Type definitions and `IsZero`
 methods were compared statically only. The corpus exists to convert that
 assumption into evidence.
 
+#### L4 addendum — byte identity covers ENCODING only (A21)
+
+The corpora above assert marshal round-trip bytes. They say nothing about the Go
+type a decoder picks for a **nested** subdocument, and they cannot: `ParsedLog`'s
+fields are explicitly typed (`bson.D`, `bson.M`, `bson.Raw`), so no dynamic type
+choice is exercised. The flip showed this is a separate failure surface — v1
+propagated the destination container's type to nested subdocuments, v2 does not,
+and 15 `.(bson.M)` assertion sites plus four tests went red while both corpora
+stayed green (A21).
+
+**A decode-type-mapping anchor is therefore a required anchor class of its own:**
+decode a document with nested subdocuments into `bson.M`, `bson.D` and
+`map[string]interface{}` and assert the nested dynamic types — plus a mixed
+struct, because production shapes mix both containers in one document. Such
+anchors now exist at `common/bson_decode_test.go`:
+`TestUnmarshalBSONNestedDocumentType` and `TestUnmarshalBSONRejectsUndefined`.
+They pin `common/bson_decode.go`, which restores v1 nesting through the public
+`Decoder.SetRegistry` with per-container decoders; an unconditional
+`DefaultDocumentM()` was refuted by experiment because it forces `bson.M` even
+inside `bson.D` destinations (A21).
+
 ## Invariants
 
 1. Retry classification must not change silently. `executor/operation.go:140`
@@ -389,6 +410,7 @@ Notes that materially affect execution:
 | Losing 3.6 / 4.0 / 4.2 users | Accepted decision; mitigated by the v1 branch and the announcement. |
 | v1 branch maintenance cost | Real and ongoing. Needs an EOL condition, not an open-ended promise. |
 | Old-server verification host | Pre-4.4 images are amd64-only; this host is arm64. Legacy coverage may need an x86 host or the internal cluster. |
+| Decode type mapping for nested documents | **Found and fixed during the flip (A21).** v2 changed the Go type used for nested subdocuments decoded into `interface{}` / map elements; 15 `.(bson.M)` assertion sites and four tests went red while both golden corpora stayed green. Fixed by `common/bson_decode.go` (public `Decoder.SetRegistry`, per-container decoders) and anchored by `common/bson_decode_test.go`. **Why the design missed it:** L4 was framed as format compatibility — bytes on disk and on the wire — so decode-side dynamic typing was never enumerated as a surface, and the corpora could not expose it because `ParsedLog`'s fields are explicitly typed. |
 
 ## TDD declaration
 

@@ -585,3 +585,84 @@ CONCLUSION: on both lines the timeout context is created only when the configure
 value is non-zero, so SetConnectTimeout(0) keeps meaning "no added dial timeout"
 after the flip. The risk-table row is closed as source-verified (evidence A16),
 not as observed runtime behaviour.
+
+================================================================================
+[19] Decode type mapping is a SEPARATE anchor class from byte-identity corpora
+================================================================================
+Added 2026-11-25 on branch feat-948-driver-v2-flip, after the flip. The design
+phase anchored ENCODING only (the L4 golden corpora assert marshal round-trip
+bytes) and never considered DECODE type mapping: the Go type a decoder picks for
+a nested subdocument when the destination is interface{} / a map element.
+
+WHY THE CORPORA STAYED GREEN: oplog.ParsedLog's fields are explicitly typed
+(bson.D, bson.M, bson.Raw), so decoding them exercises no dynamic type choice.
+The regression only surfaces where a nested document lands in an interface{} and
+production code then asserts .(bson.M) on it.
+
+$ git grep -n '\.(bson\.M)' 9155096 -- '*.go' | grep -v '^9155096:tools/' | wc -l
+15
+=> 15 .(bson.M) assertion sites in the main module at the pre-flip commit
+   9155096 (tools/ excluded; the same grep at HEAD returns 19 because the fix
+   added anchor assertions). Four tests went red after the flip:
+     oplog.TestConvertEvent2Oplog
+     oplog.TestConvertEvent2Oplog_TruncatedArrays
+     collector/docsyncer.TestDocumentReaderFieldProjection
+     tunnel.TestKafkaWriter
+
+CROSS-DRIVER PROBE (controller output, reproduced verbatim):
+v1 bson.M target        -> o is primitive.M
+v1 map target           -> o is map[string]interface {}
+v2 DefaultDocumentM    bson.M target -> o is bson.M
+v2 DefaultDocumentM    map target    -> o is bson.M
+v2 DefaultDocumentMap  bson.M target -> o is map[string]interface {}
+v2 DefaultDocumentMap  map target    -> o is map[string]interface {}
+v2 (no option)         bson.M target -> o is bson.D
+v2 (no option)         map target    -> o is bson.D
+v2 struct bson.M field  -> O is bson.M
+
+READING OF THE PROBE:
+  v1                     nested type follows the destination container
+                         (bson.M -> primitive.M, plain map -> plain map)
+  v2 DefaultDocumentM    forces bson.M for both map-shaped destinations
+  v2 DefaultDocumentMap  forces map[string]interface{} for both
+  v2 with no option      bson.D for both
+=> no single global v2 mode reproduces v1's per-container rule.
+
+REFUTED REMEDY (by experiment, not by assumption): the initially approved fix was
+an unconditional Decoder.DefaultDocumentM(). It forces bson.M nesting even inside
+bson.D destinations, which NEWLY broke
+  - executor.TestLazyWriters/bulk/v2 — "diff field is not bson.D"; the v2-diff
+    path asserts .(bson.D) on the nested diff (oplog/oplog.go). This test passed
+    at baseline, so the approved remedy was itself a regression;
+  - DDL field ordering in oplog/change_stream_event.go — dropIndexes index
+    elements and refineCollectionShardKey key order, because bson.M is unordered.
+
+SHIPPED REMEDY: common/bson_decode.go (package utils) uses the PUBLIC
+Decoder.SetRegistry with per-container decoders that re-decode each concrete
+document destination with the matching v2 mode:
+  bson.M destination                 -> DefaultDocumentM()   (nested bson.M)
+  bson.D destination                 -> driver default       (nested bson.D, order kept)
+  map[string]interface{} destination -> DefaultDocumentMap() (nested plain maps)
+Sub-decoders use the driver's standard registry, so there is no recursion. The
+WHY comment in that file records the rationale; UnmarshalExtJSON routes through
+the same registry because v2's bson.UnmarshalExtJSON has the same regression.
+
+FURTHER REGRESSION FOUND AND FIXED: the helper initially did not reject BSON
+Undefined into document-container fields, which v1 rejected (v2 silently decodes
+it to a zero value). rejectUndefined in common/bson_decode.go restores the v1
+error for bson.D / bson.M / plain-map destinations. Nested undefined ELEMENTS
+(interface{} destinations) stay accepted, matching v1 — the golden corpus's
+rich_bson_types case relies on that.
+
+ANCHORS NOW IN THE TREE: common/bson_decode_test.go
+  TestUnmarshalBSONNestedDocumentType — decodes a document with a nested
+    subdocument into bson.M, map[string]interface{}, bson.D and a mixed
+    bson.D+bson.M struct, asserting each nested dynamic type.
+  TestUnmarshalBSONRejectsUndefined — pins the v1 rejection above, including the
+    nested-element case that must stay accepted.
+
+CONCLUSION: byte-identity corpora cover ENCODING only. A decode-type-mapping
+anchor is a separate required anchor class for a driver migration: decode a
+document with nested subdocuments into bson.M, bson.D and map[string]interface{}
+and assert the nested dynamic types. Recorded as evidence A21; the design's L4
+section and risk table carry the corresponding addendum.
