@@ -106,9 +106,10 @@ func TestGenerateDriverCorpus(t *testing.T) {
 	if os.Getenv("MSHAKE_GEN_CORPUS") != "1" {
 		t.Skip("set MSHAKE_GEN_CORPUS=1 to regenerate the golden corpus")
 	}
-	// Hard gate: the goldens are the driver-v1 encoding baseline. After the
-	// flip to v2 the v1 module path disappears from the build, so "not found"
-	// must fail too, otherwise regenerating would silently rewrite the gate.
+	// Hard gate: the goldens are the driver-v1 encoding baseline. v1 can survive
+	// the flip as an indirect test dependency (mongo-tools-common links it), so
+	// the presence of v2 is rejected too — otherwise regenerating would silently
+	// rewrite the gate.
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {
 		t.Fatalf("cannot read build info to verify driver v1; refusing to regenerate goldens")
