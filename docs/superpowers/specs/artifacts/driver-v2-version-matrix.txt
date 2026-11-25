@@ -666,3 +666,58 @@ anchor is a separate required anchor class for a driver migration: decode a
 document with nested subdocuments into bson.M, bson.D and map[string]interface{}
 and assert the nested dynamic types. Recorded as evidence A21; the design's L4
 section and risk table carry the corresponding addendum.
+
+================================================================================
+[20] G3 version-matrix run on the migrated code (driver v2.10.1)
+================================================================================
+Method: fresh isolated single-node replica sets on ports 290xx (prefix msg3-*),
+created and removed for this run; the registered mshake-*/mstest*/msdocdb*
+fixtures were left untouched. Subset =
+  ./oplog ./executor ./common ./collector/ckpt ./collector/reader
+  ./collector/docsyncer ./tunnel/...
+
+| Target   | Scope  | exit | ok pkgs | FAIL pkgs                          |
+|----------|--------|------|---------|------------------------------------|
+| 4.4.30   | FULL   | 1    | 16      | coordinator, common, executor, oplog |
+| 5.0.33   | subset | 1    | 6       | oplog, executor                    |
+| 6.0.28   | subset | 1    | 6       | oplog, executor                    |
+| 7.0.48   | subset | 0    | 8       | -                                  |
+| 8.0.4    | subset | 0    | 8       | -                                  |
+| 8.0.10   | FULL   | 0    | 20      | -                                  |
+
+No failure reproduced on the 7.0 baseline with the same migrated code, so none
+is a migration regression.
+
+Failure attribution on 4.4 (the new floor):
+- collector/coordinator TestSelectSyncMode: ENVIRONMENT, not version. A fresh
+  cluster has an empty db list; common/change_stream.go:82 errors. Passes on the
+  established 7.0 cluster and on a SEEDED 4.4 cluster. Secondary latent test bug:
+  utils_test.go:667 does fullBeginTs.(bson.Raw) without guarding on err, so an
+  assert failure turns into a panic.
+- common TestCommonFunctions / TestRawResultCallers: Location40415
+  "BSON field 'create.timeseries' is an unknown field" — timeseries is 5.0+.
+- oplog TestConvertEvent2Oplog: InvalidOptions/72
+  "The field 'changeStreamPreAndPostImages' is not a valid collection option"
+  (6.0+), plus "no expireAfterSeconds or hidden field".
+- executor TestDDLReplayResolvesTargetByNamespace/dropIndexes and oplog
+  :1092/:1094: **PRODUCT LIMITATION, not a test bug.** Non-DocumentDB DDL replay
+  uses applyOps with a command op (executor/db_writer.go:324). On 4.4/5.0/6.0
+  applyOps of {op:"c",o:{dropIndexes:...}} returns ok but SILENTLY NO-OPS; on
+  7.0+ it actually drops the index. So DDL dropIndexes replay does not work
+  below 7.0 regardless of driver version.
+
+Driver floor verified empirically (not just from source constants):
+| Server        | wire | Result                                                    |
+|---------------|------|-----------------------------------------------------------|
+| 4.0.28 (29040)| 7    | PING_ERR: ...requires at least 9 (MongoDB 4.4)             |
+| 4.2.24 (29042)| 8    | PING_ERR: ...requires at least 9 (MongoDB 4.4)             |
+| 4.4.30 (29044)| 9    | PING_OK, HELLO maxWireVersion=9                            |
+
+Coverage caveats (must travel with any "ok" above):
+- For EVERY target, MONGOSHAKE_TEST_URL_SHARDING and _CONFIG_SERVER pointed at
+  an isolated 7.0 mongos/config server (29018/29020). Sharded and config-server
+  paths were therefore NOT verified on the target version.
+- 5.0 / 6.0 / 7.0 / 8.0.4 ran the subset only, not the full suite.
+- The suite is not version-gated: tests requiring 5.0+/6.0+/7.0+ features fail
+  on older servers instead of skipping. A green full suite is currently only
+  achievable on 7.0+.
