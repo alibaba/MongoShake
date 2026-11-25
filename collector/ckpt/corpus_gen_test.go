@@ -55,6 +55,14 @@ func TestGenerateCkptCorpus(t *testing.T) {
 	if !ok {
 		t.Fatalf("cannot read build info to verify driver v1; refusing to regenerate goldens")
 	}
+	// v1 presence is not sufficient: go mod tidy keeps mongo-driver v1 as an
+	// indirect module (mongo-tools-common's test deps link v1's bson), so the
+	// check below can still pass after the flip. Reject on v2 itself.
+	for _, dep := range bi.Deps {
+		if dep.Path == "go.mongodb.org/mongo-driver/v2" {
+			t.Fatalf("goldens are driver-v1 bytes, but this build links go.mongodb.org/mongo-driver/v2 %s; regenerating them under v2 invalidates the migration gate", dep.Version)
+		}
+	}
 	version := "<not found>"
 	for _, dep := range bi.Deps {
 		if dep.Path == "go.mongodb.org/mongo-driver" {
