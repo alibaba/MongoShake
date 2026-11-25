@@ -721,3 +721,45 @@ Coverage caveats (must travel with any "ok" above):
 - The suite is not version-gated: tests requiring 5.0+/6.0+/7.0+ features fail
   on older servers instead of skipping. A green full suite is currently only
   achievable on 7.0+.
+
+================================================================================
+[21] G4 upgrade-takeover verification (v1 writes state, v2 takes over, and back)
+================================================================================
+Topology: fresh msg4-src / msg4-tgt containers (removed afterwards). Both
+collectors launched with `go run ./cmd/collector` — never a prebuilt binary.
+v1 side ran from a temporary worktree on support/driver-v1 (removed afterwards).
+
+Four end-to-end legs, each covering both lazy and eager decode paths:
+  a1 v1 -> v2 (forward), a3 v1 -> v2 variant
+  a2 v2 -> v1 (reverse), a4 v2 -> v1 variant
+Expected final count 12000 + 500 + 100 - 10 = 12590.
+
+Result, all four legs:
+  src=12590 tgt=12590 identical=True dup_ids=0
+  sha_src=62aa6eb965b0 sha_tgt=62aa6eb965b0  PASS
+Canonical extended JSON byte-identical between source and target; zero duplicate
+_ids. v2 resumed exactly from the v1-written `ckpt` and selected `incr` — it did
+not rescan and did not drop the target. The 512 spool entries written by v1
+carried real data.
+
+Reverse direction (v2 writes, v1 takes over) also PASS, 12590/12590 identical.
+
+Cross-version decode harness: each side's real production parser read the other
+side's spool (183 + 184 entries, including applyOps, v2-diff and rich BSON types).
+Lazy and eager: 0 decode errors, 0 output line differences, including the nested
+Go type tree.
+
+ONE FAILURE, ATTRIBUTED AS PRE-EXISTING (not a migration regression):
+  b1: restart onto an UN-DRAINED spool (v1 writes, v2 takes over) hangs at
+      "store disk and no apply", disk_read_count=0, target frozen.
+  b2: v1 -> v1 control on the same undrained-spool shape FAILS IDENTICALLY.
+Root cause: `StartDiskApply()` has exactly one production call site,
+`collector/coordinator/replication.go:376`, inside the document-replication
+completion path. A restart whose checkpoint carries a spool name always selects
+`incr` (collector/coordinator/utils.go), so that call is never reached and the
+spool is never drained.
+Controller verification: `grep -rn StartDiskApply` confirms the single call site;
+collector/checkpoint.go, coordinator/replication.go and spool/pebble.go are
+byte-identical across the two branches; coordinator/utils.go differs ONLY by the
+import-path rewrite, so its logic is unchanged. The defect predates the migration.
+NOT FIXED here — out of scope for a driver migration; needs its own issue.
