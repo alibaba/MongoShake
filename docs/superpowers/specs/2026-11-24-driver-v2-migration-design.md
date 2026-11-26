@@ -2,6 +2,11 @@
 
 Aone requirement 80425687 · GitHub issue #948 · design spec (SDD)
 
+Tracking: **#1070** is the umbrella issue for this migration and the two-branch
+maintenance policy. #948 is the originating community question and will be
+answered and closed once a release carrying the v2 driver ships. The pre-existing
+un-drained-spool restart stall found during G4 is filed as **#1069**.
+
 Worktree `/Users/zhongli/GolandProjects/MongoShake-driver-v2`, branch
 `feat-948-driver-v2-migration`, baseline `a6f2f3c`. Every numeric claim below
 resolves to an evidence ID in
