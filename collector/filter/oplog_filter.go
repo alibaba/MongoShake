@@ -241,25 +241,23 @@ type NamespaceFilter struct {
 }
 
 // convert input namespace filter to regex string
+// entries are literal namespaces, not patterns: MongoDB accepts collection names
+// containing regex metacharacters, so each entry is quoted before being joined.
 // e.g., namespace-filter = []string{"db1", "db2.collection2"}
-// return: ^(db1|db2.collection2)$|(db1\.|db2\.collection2\.).*$
+// return: ^(db1|db2\.collection2)$|^(db1\.|db2\.collection2\.).*$
 func convertToRule(input []string) string {
 	if len(input) == 0 {
 		return ""
 	}
 
-	rule1 := strings.Join(input, "|")
-
-	inputWithPrefix := make([]string, len(input))
+	quoted := make([]string, len(input))
+	quotedWithPrefix := make([]string, len(input))
 	for i, s := range input {
-		inputWithPrefix[i] = s + "."
+		quoted[i] = regexp.QuoteMeta(s)
+		quotedWithPrefix[i] = regexp.QuoteMeta(s + ".")
 	}
-	rule2 := strings.Join(inputWithPrefix, "|")
 
-	rule1R := strings.Replace(rule1, ".", "\\.", -1)
-	rule2R := strings.Replace(rule2, ".", "\\.", -1)
-
-	return fmt.Sprintf("^(%s)$|^(%s).*$", rule1R, rule2R)
+	return fmt.Sprintf("^(%s)$|^(%s).*$", strings.Join(quoted, "|"), strings.Join(quotedWithPrefix, "|"))
 }
 
 func covertToWhiteDBRule(input []string) map[string]bool {

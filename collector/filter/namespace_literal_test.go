@@ -1,0 +1,290 @@
+package filter
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+// metaNames are collection names containing regex metacharacters. All but
+// "db.dollar$x" were verified to be accepted by MongoDB 7.0.48 via
+// createCollection; MongoDB rejects "$" in collection names, so that one is a
+// synthetic escaping probe rather than a name a server can hold.
+var metaNames = []string{
+	"db.logs[2026]",
+	"db.logs[2026",
+	"db.[a-",
+	"db.bracket]",
+	"db.coll(1)",
+	"db.paren)",
+	"db.a{2}",
+	"db.a{2,1}",
+	"db.brace}",
+	"db.a+b",
+	"db.plus+",
+	"db.q?",
+	"db.star*",
+	"db.caret^x",
+	"db.a|b",
+	"db.dollar$x",
+	"db.back\\slash",
+	"db.trailing\\",
+	"db.(?i)x",
+	"db.a-b",
+	"db.plain",
+}
+
+// TestNamespaceFilterLiteralMetacharacters pins the documented contract
+// (conf/collector.conf: "目前不支持正则"): an entry matches itself, matches
+// everything under it as a prefix, and does not match a longer sibling.
+func TestNamespaceFilterLiteralMetacharacters(t *testing.T) {
+	for _, name := range metaNames {
+		t.Run(name, func(t *testing.T) {
+			white := NewNamespaceFilter([]string{name}, nil)
+			require.False(t, white.FilterNs(name), "whitelist must keep the exact name")
+			require.False(t, white.FilterNs(name+".sub"), "whitelist must keep the prefix")
+			require.True(t, white.FilterNs(name+"X"), "whitelist must reject the longer sibling")
+
+			black := NewNamespaceFilter(nil, []string{name})
+			require.True(t, black.FilterNs(name), "blacklist must block the exact name")
+			require.True(t, black.FilterNs(name+".sub"), "blacklist must block the prefix")
+			require.False(t, black.FilterNs(name+"X"), "blacklist must not block the longer sibling")
+		})
+	}
+}
+
+// TestNamespaceFilterLiteralDatabaseNames covers metacharacters in the database
+// part, including the literal whiteDBRuleMap path used for the .$cmd exception.
+// MongoDB rejects "\" in database names, so "my\\db" is a synthetic escaping
+// probe; the others were accepted by 7.0.48.
+func TestNamespaceFilterLiteralDatabaseNames(t *testing.T) {
+	dbs := []string{"my[db", "my(db", "my+db", "my|db", "my{db", "my*db", "my\\db"}
+	for _, db := range dbs {
+		t.Run(db, func(t *testing.T) {
+			white := NewNamespaceFilter([]string{db}, nil)
+			require.False(t, white.FilterNs(db+".coll"), "database entry must keep its collections")
+			require.False(t, white.FilterNs(db+".$cmd"), "database entry must keep its $cmd")
+			require.True(t, white.FilterNs(db+"X.coll"), "database entry must reject a longer sibling db")
+
+			black := NewNamespaceFilter(nil, []string{db})
+			require.True(t, black.FilterNs(db+".coll"), "database blacklist must block its collections")
+			require.False(t, black.FilterNs(db+"X.coll"), "database blacklist must not block a sibling db")
+		})
+	}
+}
+
+// TestNamespaceFilterAlternationBreakout is the regression for a user-supplied
+// "|" acting as a top-level branch inside the generated alternation group,
+// which used to widen a whitelist into a prefix catch-all across databases.
+func TestNamespaceFilterAlternationBreakout(t *testing.T) {
+	white := NewNamespaceFilter([]string{"app.a|b"}, nil)
+	require.False(t, white.FilterNs("app.a|b"), "the literal name itself must pass")
+	require.True(t, white.FilterNs("app.aSECRET"), "must not widen to a prefix catch-all")
+	require.True(t, white.FilterNs("app.a"), "must not match a shorter sibling")
+	require.True(t, white.FilterNs("app.other"), "unrelated collection must stay filtered")
+	require.True(t, white.FilterNs("b.c"), "must not leak into another database")
+
+	black := NewNamespaceFilter(nil, []string{"app.a|b"})
+	require.True(t, black.FilterNs("app.a|b"), "the literal name itself must be blocked")
+	require.False(t, black.FilterNs("app.aSECRET"), "must not widen the blacklist")
+	require.False(t, black.FilterNs("b.c"), "must not block another database")
+
+	mixed := NewNamespaceFilter([]string{"x.y|z", "app.orders"}, nil)
+	require.False(t, mixed.FilterNs("app.orders"), "a later entry must still match")
+	require.False(t, mixed.FilterNs("x.y|z"), "the literal pipe name must match")
+	require.True(t, mixed.FilterNs("x.ySECRET"), "the pipe entry must not widen")
+}
+
+// TestNamespaceFilterMalformedEntryIsolation pins that one entry which is not a
+// valid regex cannot disable the rest of the list: entries are joined into a
+// single pattern, so an unescaped bracket used to break the whole list.
+func TestNamespaceFilterMalformedEntryIsolation(t *testing.T) {
+	badEntries := []string{"app.logs[2026", "app.a{2,1}", "app.[a-", "app.trailing\\"}
+	for _, bad := range badEntries {
+		t.Run(bad, func(t *testing.T) {
+			white := NewNamespaceFilter([]string{"app.orders", "app.users", bad}, nil)
+			require.False(t, white.FilterNs("app.orders"), "healthy entry must survive")
+			require.False(t, white.FilterNs("app.users"), "healthy entry must survive")
+			require.False(t, white.FilterNs(bad), "the malformed-looking name is a legal namespace")
+			require.True(t, white.FilterNs("app.unrelated"), "whitelist must still reject outsiders")
+
+			black := NewNamespaceFilter(nil, []string{"secret.a", "secret.b", bad})
+			require.True(t, black.FilterNs("secret.a"), "healthy blacklist entry must survive")
+			require.True(t, black.FilterNs("secret.b"), "healthy blacklist entry must survive")
+			require.False(t, black.FilterNs("secret.unrelated"), "blacklist must not block everything")
+		})
+	}
+}
+
+// TestNamespaceFilterMultiRuleSemantics guards the alternation grouping in
+// convertToRule. Every pre-existing case used at most one rule, so dropping the
+// grouping parentheses left the whole package green while breaking prefix
+// boundaries for multi-entry lists.
+func TestNamespaceFilterMultiRuleSemantics(t *testing.T) {
+	tests := []struct {
+		name      string
+		white     []string
+		black     []string
+		namespace string
+		filtered  bool
+	}{
+		{name: "two rules first exact", white: []string{"gogo.test1", "gogo.test2"}, namespace: "gogo.test1"},
+		{name: "two rules second exact", white: []string{"gogo.test1", "gogo.test2"}, namespace: "gogo.test2"},
+		{name: "two rules first prefix", white: []string{"gogo.test1", "gogo.test2"}, namespace: "gogo.test1.archive"},
+		{name: "two rules second prefix", white: []string{"gogo.test1", "gogo.test2"}, namespace: "gogo.test2.archive"},
+		{name: "two rules first boundary", white: []string{"gogo.test1", "gogo.test2"}, namespace: "gogo.test1X", filtered: true},
+		{name: "two rules second boundary", white: []string{"gogo.test1", "gogo.test2"}, namespace: "gogo.test2X", filtered: true},
+		{name: "two rules outsider", white: []string{"gogo.test1", "gogo.test2"}, namespace: "gogo.test3", filtered: true},
+		{name: "two rules black first boundary", black: []string{"gogo.test1", "gogo.test2"}, namespace: "gogo.test1X"},
+		{name: "two rules black second boundary", black: []string{"gogo.test1", "gogo.test2"}, namespace: "gogo.test2X"},
+		{name: "two rules black second exact", black: []string{"gogo.test1", "gogo.test2"}, namespace: "gogo.test2", filtered: true},
+		{name: "three rules middle exact", white: []string{"a.one", "b.two", "c.three"}, namespace: "b.two"},
+		{name: "three rules last prefix", white: []string{"a.one", "b.two", "c.three"}, namespace: "c.three.sub"},
+		{name: "three rules boundary", white: []string{"a.one", "b.two", "c.three"}, namespace: "b.twoX", filtered: true},
+		{name: "near miss prefixes exact short", white: []string{"p.q", "p.qr", "p.qs"}, namespace: "p.q"},
+		{name: "near miss prefixes exact long", white: []string{"p.q", "p.qr", "p.qs"}, namespace: "p.qr"},
+		{name: "near miss prefixes boundary", white: []string{"p.q", "p.qr", "p.qs"}, namespace: "p.qt", filtered: true},
+		{name: "near miss prefixes deeper", white: []string{"p.q", "p.q.r"}, namespace: "p.q.r"},
+		{name: "db and collection mixed", white: []string{"whole", "other.coll"}, namespace: "whole.anything"},
+		{name: "db and collection mixed outsider", white: []string{"whole", "other.coll"}, namespace: "other.collX", filtered: true},
+		{name: "duplicate entries", white: []string{"dup.a", "dup.a"}, namespace: "dup.a"},
+		{name: "duplicate entries boundary", white: []string{"dup.a", "dup.a"}, namespace: "dup.aX", filtered: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := NewNamespaceFilter(tt.white, tt.black)
+			require.Equal(t, tt.filtered, f.FilterNs(tt.namespace))
+		})
+	}
+}
+
+// TestConvertToRuleQuotesEntriesNotSeparators guards the implementation pitfall:
+// quoting the joined string instead of each entry also escapes the "|"
+// separators, which silently breaks every multi-entry list.
+func TestConvertToRuleQuotesEntriesNotSeparators(t *testing.T) {
+	rule := convertToRule([]string{"gogo.test1", "gogo.test2"})
+	require.Equal(t, `^(gogo\.test1|gogo\.test2)$|^(gogo\.test1\.|gogo\.test2\.).*$`, rule)
+
+	quoted := convertToRule([]string{"db.a|b"})
+	require.Contains(t, quoted, `db\.a\|b`, "a user pipe must be escaped")
+
+	f := NewNamespaceFilter([]string{"gogo.test1", "gogo.test2"}, nil)
+	require.False(t, f.FilterNs("gogo.test1"))
+	require.False(t, f.FilterNs("gogo.test2"))
+	require.False(t, f.FilterNs("gogo.test2.archive"))
+}
+
+// TestConvertToRuleMetacharFreeUnchanged pins backwards compatibility: for
+// entries without metacharacters the generated pattern must stay byte-identical
+// to the historical dot-escaping formula.
+func TestConvertToRuleMetacharFreeUnchanged(t *testing.T) {
+	legacy := func(input []string) string {
+		if len(input) == 0 {
+			return ""
+		}
+		withPrefix := make([]string, len(input))
+		for i, s := range input {
+			withPrefix[i] = s + "."
+		}
+		return fmt.Sprintf("^(%s)$|^(%s).*$",
+			strings.Replace(strings.Join(input, "|"), ".", `\.`, -1),
+			strings.Replace(strings.Join(withPrefix, "|"), ".", `\.`, -1))
+	}
+
+	names := []string{
+		"db", "db.coll", "my-db", "my_db", "db.coll_2", "DB.COLL", "db123",
+		"a.b.c", "中文.表", "db.coll-name", "x", "db.a-b_c", "ns.with.many.dots",
+		"123.456", "db.coll ", " db.coll",
+	}
+	for _, n := range names {
+		for _, set := range [][]string{{n}, {n, "other.coll"}, {"a", n, "b.c"}} {
+			require.Equal(t, legacy(set), convertToRule(set), "rule set %v", set)
+		}
+	}
+	require.Equal(t, "", convertToRule(nil))
+	require.Equal(t, "", convertToRule([]string{}))
+}
+
+// TestNamespaceFilterLiteralSweep is a generated sweep: every name must behave
+// as a literal in both directions, for single-entry and multi-entry lists.
+func TestNamespaceFilterLiteralSweep(t *testing.T) {
+	for _, name := range metaNames {
+		for _, list := range [][]string{{name}, {name, "zz.unrelated"}, {"zz.unrelated", name}} {
+			white := NewNamespaceFilter(list, nil)
+			require.False(t, white.FilterNs(name), "white %v exact", list)
+			require.False(t, white.FilterNs(name+".sub"), "white %v prefix", list)
+			require.True(t, white.FilterNs(name+"X"), "white %v boundary", list)
+
+			black := NewNamespaceFilter(nil, list)
+			require.True(t, black.FilterNs(name), "black %v exact", list)
+			require.True(t, black.FilterNs(name+".sub"), "black %v prefix", list)
+			require.False(t, black.FilterNs(name+"X"), "black %v boundary", list)
+		}
+	}
+}
+
+// TestNamespaceFilterSpecialNamespaceLiteral covers the time-series and $cmd
+// wrappers when the logical collection name contains metacharacters.
+func TestNamespaceFilterSpecialNamespaceLiteral(t *testing.T) {
+	const logical = "db.logs[2026]"
+	bucket := "db.system.buckets.logs[2026]"
+
+	white := NewNamespaceFilter([]string{logical}, nil)
+	require.False(t, white.FilterNs(bucket), "bucket must resolve to the whitelisted logical name")
+	require.False(t, white.FilterNs("db.$cmd"), "$cmd exception uses the literal database map")
+	require.True(t, white.FilterNs("db.system.buckets.logs[2026]X"), "bucket boundary must hold")
+	require.False(t, white.FilterNs("other.system.views"), "system.views always passes")
+
+	black := NewNamespaceFilter(nil, []string{logical})
+	require.True(t, black.FilterNs(bucket), "bucket must resolve to the blacklisted logical name")
+	require.False(t, black.FilterNs("db.system.buckets.logs[2026]X"), "bucket boundary must hold")
+}
+
+// TestNamespaceFilterPrefixIsAnchored pins that the prefix arm is anchored at
+// the start: an entry must never match as a suffix of a longer namespace.
+func TestNamespaceFilterPrefixIsAnchored(t *testing.T) {
+	white := NewNamespaceFilter([]string{"app.orders"}, nil)
+	require.False(t, white.FilterNs("app.orders"))
+	require.False(t, white.FilterNs("app.orders.archive"))
+	require.True(t, white.FilterNs("myapp.orders.archive"), "entry must not match as a suffix")
+	require.True(t, white.FilterNs("xapp.orders"), "entry must not match as a suffix")
+	require.True(t, white.FilterNs("other.app.orders"), "entry must not match mid-namespace")
+
+	black := NewNamespaceFilter(nil, []string{"app.orders"})
+	require.True(t, black.FilterNs("app.orders"))
+	require.True(t, black.FilterNs("app.orders.archive"))
+	require.False(t, black.FilterNs("myapp.orders.archive"), "blacklist must not match as a suffix")
+	require.False(t, black.FilterNs("other.app.orders"), "blacklist must not match mid-namespace")
+
+	multi := NewNamespaceFilter([]string{"x.one", "app.orders"}, nil)
+	require.True(t, multi.FilterNs("myapp.orders.archive"), "anchoring must hold for every entry")
+	require.False(t, multi.FilterNs("app.orders.archive"))
+
+	meta := NewNamespaceFilter([]string{"app.a+b"}, nil)
+	require.False(t, meta.FilterNs("app.a+b"))
+	require.True(t, meta.FilterNs("xapp.a+b"), "anchoring must hold for quoted entries")
+}
+
+// TestNamespaceFilterInvalidUTF8Entry keeps the invalid-pattern path covered.
+// QuoteMeta passes invalid UTF-8 through unchanged and regexp.Compile rejects
+// it, so invalidWhiteRule is still reachable after quoting. (An over-long rule
+// hitting regexp's size limit reaches the same branch.) The behaviour is the
+// historical one: an invalid whitelist matches nothing, an invalid blacklist
+// blocks nothing.
+func TestNamespaceFilterInvalidUTF8Entry(t *testing.T) {
+	const bad = "db.bad\xffname"
+
+	white := NewNamespaceFilter([]string{"good.coll", bad}, nil)
+	require.True(t, white.FilterNs("good.coll"), "an invalid whitelist matches nothing")
+	require.True(t, white.FilterNs("other.x"))
+	require.False(t, white.FilterNs("good.$cmd"), "the literal database map still bypasses for $cmd")
+
+	black := NewNamespaceFilter(nil, []string{"secret.coll", bad})
+	require.False(t, black.FilterNs("secret.coll"), "an invalid blacklist blocks nothing")
+	require.False(t, black.FilterNs("other.x"))
+
+	healthy := NewNamespaceFilter([]string{"good.coll"}, nil)
+	require.False(t, healthy.FilterNs("good.coll"), "a valid list is unaffected")
+}

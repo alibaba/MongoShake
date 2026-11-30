@@ -8,6 +8,7 @@ import (
 	"github.com/getlantern/deepcopy"
 	"github.com/mongodb/mongo-tools-common/json"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 
@@ -650,6 +651,178 @@ func TestNamespaceFilter(t *testing.T) {
 		}
 		assert.Equal(t, true, filter.Filter(log),
 			"whitelist test.other should filter system.buckets.weather DML")
+	}
+
+	// ---- Literal namespace entries with regex metacharacters (#1076) ----
+	// MongoDB accepts these collection names; the filter must treat them literally.
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] whitelist metachar DML pass\n", nr)
+		nr++
+		filter := NewNamespaceFilter([]string{"test.logs[2026]"}, nil)
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{Namespace: "test.logs[2026]", Operation: "i"},
+		}
+		assert.Equal(t, false, filter.Filter(log), "literal bracket name must pass its own DML")
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] bracket entry is not a character class\n", nr)
+		nr++
+		filter := NewNamespaceFilter([]string{"test.logs[2026]"}, nil)
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{Namespace: "test.logs2", Operation: "i"},
+		}
+		assert.Equal(t, true, filter.Filter(log), "bracket entry must not behave as a character class")
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] blacklist metachar DML filtered\n", nr)
+		nr++
+		filter := NewNamespaceFilter(nil, []string{"test.logs[2026]"})
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{Namespace: "test.logs[2026]", Operation: "u"},
+		}
+		assert.Equal(t, true, filter.Filter(log), "literal bracket name must be blocked")
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] whitelist metachar DDL create pass\n", nr)
+		nr++
+		filter := NewNamespaceFilter([]string{"test.logs[2026]"}, nil)
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{
+				Namespace: "test.$cmd",
+				Operation: "c",
+				Object:    bson.D{{Key: "create", Value: "logs[2026]"}},
+			},
+		}
+		assert.Equal(t, false, filter.Filter(log), "DDL create on a literal bracket name must pass")
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] blacklist metachar DDL create filtered\n", nr)
+		nr++
+		filter := NewNamespaceFilter(nil, []string{"test.logs[2026]"})
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{
+				Namespace: "test.$cmd",
+				Operation: "c",
+				Object:    bson.D{{Key: "create", Value: "logs[2026]"}},
+			},
+		}
+		assert.Equal(t, true, filter.Filter(log), "DDL create on a blacklisted bracket name must be filtered")
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] renameCollection metachar source pass\n", nr)
+		nr++
+		filter := NewNamespaceFilter([]string{"test.logs[2026]"}, nil)
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{
+				Namespace: "test.$cmd",
+				Operation: "c",
+				Object: bson.D{
+					{Key: "renameCollection", Value: "test.logs[2026]"},
+					{Key: "to", Value: "test.logs2"},
+				},
+			},
+		}
+		assert.Equal(t, false, filter.Filter(log), "renameCollection is filtered on its source namespace")
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] legacy index ns resolves to metachar name\n", nr)
+		nr++
+		filter := NewNamespaceFilter([]string{"test.logs[2026]"}, nil)
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{
+				Namespace: "test.system.indexes",
+				Operation: "i",
+				Object: bson.D{
+					{Key: "ns", Value: "test.logs[2026]"},
+					{Key: "key", Value: bson.D{{Key: "a", Value: 1}}},
+					{Key: "name", Value: "a_1"},
+				},
+			},
+		}
+		assert.Equal(t, false, filter.Filter(log), "legacy index oplog must filter on the real namespace")
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] applyOps keeps metachar inner op\n", nr)
+		nr++
+		filter := NewNamespaceFilter([]string{"test.logs[2026]"}, nil)
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{
+				Namespace: "admin.$cmd",
+				Operation: "c",
+				Object: bson.D{
+					{Key: "applyOps", Value: []bson.D{
+						{
+							bson.E{Key: "op", Value: "i"},
+							bson.E{Key: "ns", Value: "test.logs[2026]"},
+							bson.E{Key: "o", Value: bson.D{bson.E{Key: "_id", Value: "a"}}},
+						},
+						{
+							bson.E{Key: "op", Value: "i"},
+							bson.E{Key: "ns", Value: "test.outsider"},
+							bson.E{Key: "o", Value: bson.D{bson.E{Key: "_id", Value: "b"}}},
+						},
+					}},
+				},
+			},
+		}
+		assert.Equal(t, false, filter.Filter(log), "the whitelisted inner op keeps the transaction")
+		require.NotEmpty(t, log.Object, "applyOps field must survive")
+		remaining, ok := log.Object[0].Value.(bson.A)
+		require.True(t, ok, "applyOps must remain an array")
+		require.Len(t, remaining, 1, "only the whitelisted inner op survives")
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] pipe entry must not widen at oplog level\n", nr)
+		nr++
+		filter := NewNamespaceFilter([]string{"app.a|b"}, nil)
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{Namespace: "app.aSECRET", Operation: "i"},
+		}
+		assert.Equal(t, true, filter.Filter(log), "a pipe in the entry must not widen the whitelist")
+		log2 := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{Namespace: "b.c", Operation: "i"},
+		}
+		assert.Equal(t, true, filter.Filter(log2), "a pipe in the entry must not cross databases")
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] malformed entry keeps the rest of the list\n", nr)
+		nr++
+		filter := NewNamespaceFilter([]string{"app.orders", "app.logs[2026"}, nil)
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{Namespace: "app.orders", Operation: "i"},
+		}
+		assert.Equal(t, false, filter.Filter(log), "an unclosed bracket must not disable the whole whitelist")
+		blackFilter := NewNamespaceFilter(nil, []string{"secret.a", "secret.logs[2026"})
+		blackLog := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{Namespace: "secret.a", Operation: "i"},
+		}
+		assert.Equal(t, true, blackFilter.Filter(blackLog), "an unclosed bracket must not disable the whole blacklist")
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] multi entry prefix boundary at oplog level\n", nr)
+		nr++
+		filter := NewNamespaceFilter([]string{"gogo.test1", "gogo.test2"}, nil)
+		for _, ns := range []string{"gogo.test1X", "gogo.test2X"} {
+			log := &oplog.PartialLog{
+				ParsedLog: oplog.ParsedLog{Namespace: ns, Operation: "i"},
+			}
+			assert.Equal(t, true, filter.Filter(log), "multi entry prefix boundary must hold for "+ns)
+		}
+		for _, ns := range []string{"gogo.test1", "gogo.test2.archive"} {
+			log := &oplog.PartialLog{
+				ParsedLog: oplog.ParsedLog{Namespace: ns, Operation: "i"},
+			}
+			assert.Equal(t, false, filter.Filter(log), "multi entry match must hold for "+ns)
+		}
+	}
+	{
+		fmt.Printf("TestNamespaceFilter case %d. [literal] metachar timeseries bucket pass\n", nr)
+		nr++
+		filter := NewNamespaceFilter([]string{"test.logs[2026]"}, nil)
+		log := &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{Namespace: "test.system.buckets.logs[2026]", Operation: "i"},
+		}
+		assert.Equal(t, false, filter.Filter(log), "bucket must resolve to the literal logical name")
 	}
 }
 
