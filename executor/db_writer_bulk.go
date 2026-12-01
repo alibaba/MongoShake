@@ -624,6 +624,11 @@ func (bw *BulkWriter) doUpdate(database, collection string, metadata bson.E, opl
 			if len(bulkErr.WriteErrors) == 1 && IgnoreError(bulkErr.WriteErrors[0], "u", inFullSyncWindow) {
 				l.Logger.Warnf("ignore update error[%v] during full sync overlap at oplog ts[%v]", err, failedOplog.Timestamp)
 				// Ordered writes stop at the failed model. Send only the unattempted tail.
+				// Preserve SingleWriter's per-update match checks when upsert is disabled.
+				if !upsert {
+					sw := NewDbWriter(bw.conn, bson.E{}, false, bw.fullFinishTs)
+					return sw.doUpdate(database, collection, metadata, modelOplogs[index+1:], upsert)
+				}
 				models = models[index+1:]
 				modelOplogs = modelOplogs[index+1:]
 				continue

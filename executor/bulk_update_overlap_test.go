@@ -21,12 +21,17 @@ func TestBulkUpdateOverlapWindow(t *testing.T) {
 		applyOps  bool
 		concern   bool
 		wantRetry bool
+		noUpsert  bool
+		unmatched bool
 	}{
 		{name: "failed update at full sync end", finish: 2, wantRetry: true},
 		{name: "failed update after full sync end", finish: 1},
 		{name: "no full sync window"},
 		{name: "write concern error", finish: 3, concern: true},
 		{name: "model index after applyOps", finish: 2, applyOps: true, wantRetry: true},
+		{name: "model index after applyOps outside window", finish: 1, applyOps: true},
+		{name: "matched tail without upsert", finish: 2, wantRetry: true, noUpsert: true},
+		{name: "unmatched tail without upsert", finish: 2, wantRetry: true, noUpsert: true, unmatched: true},
 	} {
 		mt.Run(tc.name, func(mt *mtest.T) {
 			collection := "coll"
@@ -65,14 +70,18 @@ func TestBulkUpdateOverlapWindow(t *testing.T) {
 			}
 			mt.AddMockResponses(response)
 			if tc.wantRetry {
-				mt.AddMockResponses(mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}))
+				matched := 1
+				if tc.unmatched {
+					matched = 0
+				}
+				mt.AddMockResponses(mtest.CreateSuccessResponse(bson.E{Key: "n", Value: matched}))
 			}
 
 			writer := &BulkWriter{conn: &utils.MongoCommunityConn{Client: mt.Client}}
 			if tc.finish != 0 {
 				writer.fullFinishTs = utils.TimeStampToInt64(primitive.Timestamp{T: 100, I: tc.finish})
 			}
-			err := writer.doUpdate("target", collection, bson.E{}, records, true)
+			err := writer.doUpdate("target", collection, bson.E{}, records, !tc.noUpsert)
 			events := mt.GetAllStartedEvents()
 			if tc.applyOps {
 				require.NotEmpty(mt, events)
@@ -89,14 +98,24 @@ func TestBulkUpdateOverlapWindow(t *testing.T) {
 				require.Len(mt, events, 1)
 				return
 			}
-			require.NoError(mt, err)
+			if tc.unmatched {
+				require.Error(mt, err)
+				require.Contains(mt, err.Error(), "MatchedCount:0")
+			} else {
+				require.NoError(mt, err)
+			}
 			require.Len(mt, events, 2)
 			require.Equal(mt, "update", events[1].CommandName)
 			updates, err := events[1].Command.Lookup("updates").Array().Values()
 			require.NoError(mt, err)
 			require.Len(mt, updates, 1)
 			require.Equal(mt, int32(3), updates[0].Document().Lookup("q", "_id").Int32())
-			require.True(mt, updates[0].Document().Lookup("upsert").Boolean())
+			if tc.noUpsert {
+				upsert := updates[0].Document().Lookup("upsert")
+				require.True(mt, upsert.Type == 0 || !upsert.Boolean())
+			} else {
+				require.True(mt, updates[0].Document().Lookup("upsert").Boolean())
+			}
 		})
 	}
 }
