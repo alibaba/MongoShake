@@ -77,6 +77,9 @@ jobs:
             ./collector/transform \
             ./collector/spool
 
+      - name: Bulk update overlap regressions
+        run: go test ./executor -run '^TestBulkUpdateOverlapWindow$' -count=1
+
       # TLS chain verification regressions build certificates in memory and
       # need no MongoDB; ./common is otherwise excluded from this job.
       - name: TLS configuration regressions
