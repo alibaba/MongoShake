@@ -62,4 +62,21 @@ func TestTransform(t *testing.T) {
 			assert.Equal(t, "db.logs2", trans.Transform("db.logs2"))
 		})
 	}
+	{
+		// prefix boundary and cross-database isolation
+		trans := NewNamespaceTransform([]string{"db.logs[2026]:other.logs[2026]"})
+		assert.Equal(t, "db.logs[2026]X", trans.Transform("db.logs[2026]X"))
+		assert.Equal(t, "db.logs[20260]", trans.Transform("db.logs[20260]"))
+
+		pipe := NewNamespaceTransform([]string{"db.a|b:other.c"})
+		assert.Equal(t, "b.c", pipe.Transform("b.c"))
+		assert.Equal(t, "b", pipe.Transform("b"))
+	}
+	{
+		// invalid UTF-8 survives QuoteMeta and still fails to compile; it must be
+		// rejected while building the transform, not on the first oplog
+		assert.Panics(t, func() {
+			NewNamespaceTransform([]string{"db.bad\xffname:other.x"})
+		})
+	}
 }
