@@ -240,6 +240,45 @@ type NamespaceFilter struct {
 	whiteDBRuleMap   map[string]bool
 }
 
+// decodeNamespaceEscapes resolves the few escapes that collector.conf cannot
+// otherwise carry. The loader reads line by line and does not process escapes,
+// so a real control character in a namespace is unreachable: writing it inline
+// breaks line parsing and an @@ list splits it into separate entries. MongoDB
+// does accept such names, so \n \t \r (and \\ for a literal backslash) stay
+// available. Anything else keeps its backslash and is matched literally.
+func decodeNamespaceEscapes(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			var decoded byte
+			known := true
+			switch s[i+1] {
+			case '\\':
+				decoded = '\\'
+			case 'n':
+				decoded = '\n'
+			case 't':
+				decoded = '\t'
+			case 'r':
+				decoded = '\r'
+			default:
+				known = false
+			}
+			if known {
+				b.WriteByte(decoded)
+				i++
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
 // convert input namespace filter to regex string
 // entries are literal namespaces, not patterns: MongoDB accepts collection names
 // containing regex metacharacters, so each entry is quoted before being joined.
@@ -253,8 +292,9 @@ func convertToRule(input []string) string {
 	quoted := make([]string, len(input))
 	quotedWithPrefix := make([]string, len(input))
 	for i, s := range input {
-		quoted[i] = regexp.QuoteMeta(s)
-		quotedWithPrefix[i] = regexp.QuoteMeta(s + ".")
+		name := decodeNamespaceEscapes(s)
+		quoted[i] = regexp.QuoteMeta(name)
+		quotedWithPrefix[i] = regexp.QuoteMeta(name + ".")
 	}
 
 	return fmt.Sprintf("^(%s)$|^(%s).*$", strings.Join(quoted, "|"), strings.Join(quotedWithPrefix, "|"))
@@ -263,7 +303,8 @@ func convertToRule(input []string) string {
 func covertToWhiteDBRule(input []string) map[string]bool {
 	whiteDBRuleMap := map[string]bool{}
 	for _, ns := range input {
-		db := strings.SplitN(ns, ".", 2)[0]
+		// decode first, so the $cmd exception keys match the same names the rules do
+		db := strings.SplitN(decodeNamespaceEscapes(ns), ".", 2)[0]
 		whiteDBRuleMap[db] = true
 	}
 	return whiteDBRuleMap

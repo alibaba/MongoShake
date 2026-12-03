@@ -288,3 +288,74 @@ func TestNamespaceFilterInvalidUTF8Entry(t *testing.T) {
 	healthy := NewNamespaceFilter([]string{"good.coll"}, nil)
 	require.False(t, healthy.FilterNs("good.coll"), "a valid list is unaffected")
 }
+
+// TestNamespaceFilterControlCharEscapes covers names the line-based config
+// loader cannot carry verbatim. MongoDB accepts a real newline in a collection
+// name, but a literal newline in collector.conf breaks line parsing and an @@
+// list splits it into two entries, so `\n` is the only expressible form. It must
+// keep naming the real-newline collection, as it did before entries were quoted.
+func TestNamespaceFilterControlCharEscapes(t *testing.T) {
+	tests := []struct {
+		name      string
+		entry     string
+		namespace string
+		blocked   bool
+	}{
+		{name: "newline escape names the real newline", entry: `db.foo\nbar`, namespace: "db.foo\nbar", blocked: true},
+		{name: "newline escape prefix", entry: `db.foo\nbar`, namespace: "db.foo\nbar.sub", blocked: true},
+		{name: "newline escape boundary", entry: `db.foo\nbar`, namespace: "db.foo\nbarX", blocked: false},
+		{name: "newline escape is not the literal backslash name", entry: `db.foo\nbar`, namespace: `db.foo\nbar`, blocked: false},
+		{name: "escaped backslash names the literal backslash", entry: `db.foo\\nbar`, namespace: `db.foo\nbar`, blocked: true},
+		{name: "tab escape", entry: `db.foo\tbar`, namespace: "db.foo\tbar", blocked: true},
+		{name: "carriage return escape", entry: `db.foo\rbar`, namespace: "db.foo\rbar", blocked: true},
+		{name: "unknown escape stays literal", entry: `db.foo\dbar`, namespace: `db.foo\dbar`, blocked: true},
+		{name: "unknown escape is not a regex class", entry: `db.logs\d`, namespace: "db.logs7", blocked: false},
+		{name: "trailing lone backslash is literal", entry: `db.foo\`, namespace: `db.foo\`, blocked: true},
+		{name: "two escapes in one entry", entry: `db.a\nb\tc`, namespace: "db.a\nb\tc", blocked: true},
+		{name: "two escapes are not the literal form", entry: `db.a\nb\tc`, namespace: `db.a\nb\tc`, blocked: false},
+		{name: "three escapes in one entry", entry: `db.a\nb\tc\rd`, namespace: "db.a\nb\tc\rd", blocked: true},
+		{name: "escaped backslash then n stays literal", entry: `db.a\\nb`, namespace: `db.a\nb`, blocked: true},
+		{name: "form feed is not decoded", entry: `db.a\fbar`, namespace: `db.a\fbar`, blocked: true},
+		{name: "form feed escape is not a form feed", entry: `db.a\fbar`, namespace: "db.a\fbar", blocked: false},
+		{name: "uppercase N is not decoded", entry: `db.a\Nbar`, namespace: `db.a\Nbar`, blocked: true},
+		{name: "uppercase N is not a newline", entry: `db.a\Nbar`, namespace: "db.a\nbar", blocked: false},
+		{name: "escaped dot stays literal", entry: `db.a\.b`, namespace: `db.a\.b`, blocked: true},
+		{name: "escaped dot is not a dot", entry: `db.a\.b`, namespace: "db.a.b", blocked: false},
+		{name: "escaped bracket stays literal", entry: `db.a\[b`, namespace: `db.a\[b`, blocked: true},
+		{name: "escaped bracket is not a bracket", entry: `db.a\[b`, namespace: "db.a[b", blocked: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			black := NewNamespaceFilter(nil, []string{tt.entry})
+			require.Equal(t, tt.blocked, black.FilterNs(tt.namespace), "blacklist")
+			white := NewNamespaceFilter([]string{tt.entry}, nil)
+			require.Equal(t, !tt.blocked, white.FilterNs(tt.namespace), "whitelist is the mirror")
+		})
+	}
+}
+
+// TestNamespaceFilterDatabaseLevelCannotCoverNewline pins why the escape is
+// needed at all: the prefix arm uses `.*`, which does not match a newline, so
+// blacklisting the whole database does not cover such a collection.
+func TestNamespaceFilterDatabaseLevelCannotCoverNewline(t *testing.T) {
+	dbLevel := NewNamespaceFilter(nil, []string{"db"})
+	require.False(t, dbLevel.FilterNs("db.foo\nbar"), "a database-level entry cannot cover a newline name")
+	require.True(t, dbLevel.FilterNs("db.plain"), "it still covers ordinary names")
+}
+
+// TestNamespaceFilterEscapedDatabaseCmd pins that the $cmd exception keys are
+// decoded the same way the rules are. MongoDB accepts control characters in
+// database names too, so an escaped database entry must still admit its $cmd
+// namespace — otherwise DDL such as dropDatabase is silently dropped.
+func TestNamespaceFilterEscapedDatabaseCmd(t *testing.T) {
+	white := NewNamespaceFilter([]string{`rvdb\nx.c1`}, nil)
+	require.False(t, white.FilterNs("rvdb\nx.c1"), "the collection itself passes")
+	require.False(t, white.FilterNs("rvdb\nx.$cmd"), "its $cmd must pass too")
+
+	tab := NewNamespaceFilter([]string{`rvdb\tx.c1`}, nil)
+	require.False(t, tab.FilterNs("rvdb\tx.$cmd"), "tab-escaped database $cmd must pass")
+
+	plain := NewNamespaceFilter([]string{"plain.c1"}, nil)
+	require.False(t, plain.FilterNs("plain.$cmd"), "ordinary databases are unaffected")
+	require.True(t, plain.FilterNs("other.$cmd"), "unrelated databases stay filtered")
+}
