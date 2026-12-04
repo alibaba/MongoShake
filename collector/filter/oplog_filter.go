@@ -240,12 +240,13 @@ type NamespaceFilter struct {
 	whiteDBRuleMap   map[string]bool
 }
 
-// decodeNamespaceEscapes resolves the few escapes that collector.conf cannot
-// otherwise carry. The loader reads line by line and does not process escapes,
-// so a real control character in a namespace is unreachable: writing it inline
-// breaks line parsing and an @@ list splits it into separate entries. MongoDB
-// does accept such names, so \n \t \r (and \\ for a literal backslash) stay
-// available. Anything else keeps its backslash and is matched literally.
+// decodeNamespaceEscapes resolves the escapes that collector.conf cannot carry
+// verbatim. The loader reads line by line, trims spaces from both ends of a value
+// and from every @@ line, and does not process escapes. So a trailing space is
+// silently dropped (selecting a different collection) and a newline breaks line
+// parsing outright, while MongoDB accepts both in a namespace. \xHH names any
+// byte losslessly; \n \t \r are shorthands and \\ is a literal backslash.
+// Anything else keeps its backslash and is matched literally.
 func decodeNamespaceEscapes(s string) string {
 	if !strings.Contains(s, `\`) {
 		return s
@@ -254,6 +255,15 @@ func decodeNamespaceEscapes(s string) string {
 	b.Grow(len(s))
 	for i := 0; i < len(s); i++ {
 		if s[i] == '\\' && i+1 < len(s) {
+			if s[i+1] == 'x' && i+3 < len(s) {
+				hi, okHi := hexDigit(s[i+2])
+				lo, okLo := hexDigit(s[i+3])
+				if okHi && okLo {
+					b.WriteByte(hi<<4 | lo)
+					i += 3
+					continue
+				}
+			}
 			var decoded byte
 			known := true
 			switch s[i+1] {
@@ -277,6 +287,18 @@ func decodeNamespaceEscapes(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
+}
+
+func hexDigit(c byte) (byte, bool) {
+	switch {
+	case c >= '0' && c <= '9':
+		return c - '0', true
+	case c >= 'a' && c <= 'f':
+		return c - 'a' + 10, true
+	case c >= 'A' && c <= 'F':
+		return c - 'A' + 10, true
+	}
+	return 0, false
 }
 
 // convert input namespace filter to regex string

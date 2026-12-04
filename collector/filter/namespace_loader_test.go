@@ -57,3 +57,28 @@ func TestNamespaceFilterNewlineThroughConfigLoader(t *testing.T) {
 	require.True(t, black.FilterNs("db.foo\nbar.sub"), "and its children")
 	require.False(t, black.FilterNs("db.plain"), "without excluding everything else")
 }
+
+// TestNamespaceFilterTrailingSpaceThroughConfigLoader is the regression the
+// escape exists for: the loader trims spaces from both ends of a value and from
+// every @@ line, so writing the trailing space literally selects a DIFFERENT
+// collection. Both collections must be distinguishable through the real loader.
+func TestNamespaceFilterTrailingSpaceThroughConfigLoader(t *testing.T) {
+	// Writing the space literally loses it, and then the wrong collection is hit.
+	trimmed := loadNamespaceBlack(t, t.TempDir(), "filter.namespace.black = db.plain \n")
+	require.Equal(t, []string{"db.plain"}, trimmed, "the loader trims the trailing space")
+	wrong := NewNamespaceFilter(nil, trimmed)
+	require.True(t, wrong.FilterNs("db.plain"), "the plain name is excluded instead")
+	require.False(t, wrong.FilterNs("db.plain "), "the intended collection is not excluded")
+
+	// An @@ list is trimmed the same way.
+	listDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(listDir, "list.txt"), []byte("db.plain \n"), 0644))
+	require.Equal(t, []string{"db.plain"}, loadNamespaceBlack(t, listDir, "filter.namespace.black = @@list.txt\n"))
+
+	// The hex escape survives the loader and selects exactly the intended name.
+	entries := loadNamespaceBlack(t, t.TempDir(), "filter.namespace.black = db.plain\\x20\n")
+	require.Equal(t, []string{`db.plain\x20`}, entries)
+	black := NewNamespaceFilter(nil, entries)
+	require.True(t, black.FilterNs("db.plain "), "the trailing-space collection is excluded")
+	require.False(t, black.FilterNs("db.plain"), "the plain collection is not")
+}

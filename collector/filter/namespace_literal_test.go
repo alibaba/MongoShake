@@ -359,3 +359,41 @@ func TestNamespaceFilterEscapedDatabaseCmd(t *testing.T) {
 	require.False(t, plain.FilterNs("plain.$cmd"), "ordinary databases are unaffected")
 	require.True(t, plain.FilterNs("other.$cmd"), "unrelated databases stay filtered")
 }
+
+// TestNamespaceFilterHexEscapes covers characters the loader strips rather than
+// mangles: it trims spaces from both ends of a value and from every @@ line, so a
+// name with a leading or trailing space cannot be written literally — writing it
+// selects a DIFFERENT collection. \xHH is the lossless form.
+func TestNamespaceFilterHexEscapes(t *testing.T) {
+	tests := []struct {
+		name      string
+		entry     string
+		namespace string
+		blocked   bool
+	}{
+		{name: "trailing space via hex", entry: `db.plain\x20`, namespace: "db.plain ", blocked: true},
+		{name: "trailing space hex does not hit the plain name", entry: `db.plain\x20`, namespace: "db.plain", blocked: false},
+		{name: "leading space via hex", entry: "db.\\x20lead", namespace: "db. lead", blocked: true},
+		{name: "leading space hex does not hit the trimmed name", entry: "db.\\x20lead", namespace: "db.lead", blocked: false},
+		{name: "hex tab equals backslash t", entry: `db.a\x09b`, namespace: "db.a\tb", blocked: true},
+		{name: "hex newline equals backslash n", entry: `db.a\x0ab`, namespace: "db.a\nb", blocked: true},
+		{name: "hex numeric digits", entry: `db.plain\x20`, namespace: "db.plain ", blocked: true},
+		{name: "hex uppercase letter digit", entry: `db.a\x0Ab`, namespace: "db.a\nb", blocked: true},
+		{name: "hex lowercase letter digit", entry: `db.a\x0ab`, namespace: "db.a\nb", blocked: true},
+		{name: "two hex escapes in one entry", entry: `db.a\x20b\x20`, namespace: "db.a b ", blocked: true},
+		{name: "hex mixed with backslash n", entry: `db.a\x20b\nc`, namespace: "db.a b\nc", blocked: true},
+		{name: "incomplete hex stays literal", entry: `db.a\x2`, namespace: `db.a\x2`, blocked: true},
+		{name: "incomplete hex is not a space", entry: `db.a\x2`, namespace: "db.a\x02", blocked: false},
+		{name: "non hex digits stay literal", entry: `db.a\xZZb`, namespace: `db.a\xZZb`, blocked: true},
+		{name: "escaped backslash then x20 stays literal", entry: `db.a\\x20`, namespace: `db.a\x20`, blocked: true},
+		{name: "escaped backslash then x20 is not a space", entry: `db.a\\x20`, namespace: "db.a ", blocked: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			black := NewNamespaceFilter(nil, []string{tt.entry})
+			require.Equal(t, tt.blocked, black.FilterNs(tt.namespace), "blacklist")
+			white := NewNamespaceFilter([]string{tt.entry}, nil)
+			require.Equal(t, !tt.blocked, white.FilterNs(tt.namespace), "whitelist is the mirror")
+		})
+	}
+}
