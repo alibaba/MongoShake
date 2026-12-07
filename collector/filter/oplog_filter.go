@@ -341,17 +341,26 @@ func compileNamespaceRule(input []string) (*regexp.Regexp, error) {
 	return regexp.Compile(rule)
 }
 
-// rejectUndecodableEntries fails loudly when an entry cannot name a namespace.
+// ValidateNamespaceEntries reports the first entry that cannot name a namespace.
 // All entries share one pattern, so a single uncompileable entry would otherwise
 // disable the whole list — and the blacklist ignores compile errors, silently
 // dropping protection for every other entry. \xHH can produce a lone byte that is
 // not valid UTF-8 (e.g. \xE9 rather than \xC3\xA9), so check the decoded form.
-func rejectUndecodableEntries(list string, input []string) {
+// SanitizeOptions calls this before leader election so a standby rejects the
+// config while it can still be fixed, rather than failing at failover.
+func ValidateNamespaceEntries(input []string) error {
 	for _, entry := range input {
 		if decoded := decodeNamespaceEscapes(entry); !utf8.ValidString(decoded) {
-			l.Logger.Panicf("filter.namespace.%s entry [%s] is not valid UTF-8 after decoding; "+
-				"use \\xHH per byte of the UTF-8 encoding (e.g. \\xC3\\xA9 for é)", list, entry)
+			return fmt.Errorf("entry [%s] is not valid UTF-8 after decoding; "+
+				"use \\xHH per byte of the UTF-8 encoding (e.g. \\xC3\\xA9 for é)", entry)
 		}
+	}
+	return nil
+}
+
+func rejectUndecodableEntries(list string, input []string) {
+	if err := ValidateNamespaceEntries(input); err != nil {
+		l.Logger.Panicf("filter.namespace.%s %v", list, err)
 	}
 }
 
