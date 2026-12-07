@@ -3,8 +3,10 @@
 # -*- coding:utf-8 -*-
 
 import getopt
+import httplib
 import json
 import os
+import socket
 
 import sys
 import traceback
@@ -18,6 +20,11 @@ MODULE_UNKNOWN = 0
 
 VERBOSE_QUEUE = False
 VERBOSE_TABLE = False
+LONG_RUN = False
+
+RETRY_INTERVAL = 10
+# without a timeout an accepted-but-unanswered connection blocks forever
+HTTP_TIMEOUT = 10
 
 # connected module
 module = MODULE_UNKNOWN
@@ -32,12 +39,28 @@ calc = ['logs']
 
 # read http response json
 def __get_json(host, port, spec):
-    try:
-        resp = urllib2.urlopen("http://%s:%s/%s" % (host, port, spec)).read()
-        return json.loads(resp)
-    except:
-        traceback.print_exc()
-        __crash("failed")
+    while True:
+        try:
+            resp = urllib2.urlopen("http://%s:%s/%s" % (host, port, spec),
+                                   timeout=HTTP_TIMEOUT).read()
+            return json.loads(resp)
+        except KeyboardInterrupt:
+            exit(0)
+        except Exception as err:
+            # retry transport failures only: a reachable endpoint answering 404 or malformed json never recovers
+            retryable = isinstance(err, (urllib2.URLError, socket.error,
+                                         httplib.BadStatusLine, httplib.IncompleteRead)) \
+                and not isinstance(err, urllib2.HTTPError)
+            if not LONG_RUN or not retryable:
+                traceback.print_exc()
+                __crash("failed")
+            print "%s - %s, retrying %s:%s in %d seconds" % (
+                time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()),
+                err, host, port, RETRY_INTERVAL)
+            try:
+                time.sleep(RETRY_INTERVAL)
+            except KeyboardInterrupt:
+                exit(0)
 
 
 def get_json(spec):
@@ -50,14 +73,17 @@ def __crash(message):
 
 
 def usage():
-    print "Usage: ./mongoshake-stat [--host=127.0.0.1] [--port=8080] [--tables] [--queue]"
+    print "Usage: ./mongoshake-stat [--host=127.0.0.1] [--port=8080] [--tables] [--queue] [--long]"
+    print "  -l, --long  keep retrying every %ds while mongo-shake is unreachable" % RETRY_INTERVAL
     exit(0)
 
 
 if __name__ == "__main__":
-    opts, args = getopt.getopt(sys.argv[1:], "tqh:p:", ["tables","queue", "host=", "port=", "help"])
+    opts, args = getopt.getopt(sys.argv[1:], "ltqh:p:", ["long", "tables","queue", "host=", "port=", "help"])
 
     for key, value in opts:
+        if key in ("-l", "--long"):
+            LONG_RUN = True
         if key in ("-w", "--queue"):
             VERBOSE_QUEUE = True
         if key in ("-w", "--tables"):
@@ -165,7 +191,9 @@ if __name__ == "__main__":
                                 endline.append("%s|" % ("-"*21))
                 print "".join(endline)
                 time.sleep(1)
-        except:
+        except KeyboardInterrupt:
+            exit(0)
+        except Exception:
             traceback.print_exc()
             pass
 
@@ -211,7 +239,9 @@ if __name__ == "__main__":
                 print "".join(line)
 
                 time.sleep(1)
-        except:
+        except KeyboardInterrupt:
+            exit(0)
+        except Exception:
             traceback.print_exc()
             pass
 
@@ -250,7 +280,8 @@ if __name__ == "__main__":
                     print banner
                     after = get_json("tables")
                     for t in after:
-                        delta = after[t] - before[t]
+                        # a collection created since the last snapshot has no previous count
+                        delta = after[t] - before.get(t, 0)
                         #if delta > 0:
                         line.append("|%40s |" % (t))
                         line.append("%10s |" % (delta))
@@ -260,7 +291,9 @@ if __name__ == "__main__":
                     print "".join(line)
                     before = after
 
-            except:
+            except KeyboardInterrupt:
+                exit(0)
+            except Exception:
                 traceback.print_exc()
                 pass
 
