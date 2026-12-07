@@ -107,11 +107,12 @@ func TestNamespaceFilterRuleMatching(t *testing.T) {
 		{name: "multi entry suffix position rejected", white: []string{"x.one", "app.orders"}, namespace: "myapp.orders.archive", filtered: true},
 		{name: "quoted entry suffix position rejected", white: []string{"app.a+b"}, namespace: "xapp.a+b", filtered: true},
 
-		// Invalid UTF-8 survives QuoteMeta and still fails to compile, so the
-		// historical invalid-pattern behaviour remains reachable.
-		{name: "invalid utf8 white rejects everything", white: []string{"good.coll", "db.bad\xffname"}, namespace: "good.coll", filtered: true},
-		{name: "invalid utf8 black blocks nothing", black: []string{"secret.coll", "db.bad\xffname"}, namespace: "secret.coll"},
-		{name: "invalid utf8 white command exception", white: []string{"good.coll", "db.bad\xffname"}, namespace: "good.$cmd"},
+		// Non-ASCII names are ordinary literals; the multi-byte hex escape names the
+		// same collection. An entry decoding to invalid UTF-8 is rejected at
+		// construction, covered by TestNamespaceFilterRejectsUndecodableEntry.
+		{name: "unicode name via hex bytes", black: []string{`db.caf\xC3\xA9`}, namespace: "db.café", filtered: true},
+		{name: "unicode hex does not hit a sibling", black: []string{`db.caf\xC3\xA9`}, namespace: "db.cafe"},
+		{name: "unicode entry keeps its neighbours", black: []string{`db.caf\xC3\xA9`, "db.secret"}, namespace: "db.secret", filtered: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

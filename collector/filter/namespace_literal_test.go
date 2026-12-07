@@ -267,23 +267,26 @@ func TestNamespaceFilterPrefixIsAnchored(t *testing.T) {
 	require.True(t, meta.FilterNs("xapp.a+b"), "anchoring must hold for quoted entries")
 }
 
-// TestNamespaceFilterInvalidUTF8Entry keeps the invalid-pattern path covered.
-// QuoteMeta passes invalid UTF-8 through unchanged and regexp.Compile rejects
-// it, so invalidWhiteRule is still reachable after quoting. (An over-long rule
-// hitting regexp's size limit reaches the same branch.) The behaviour is the
-// historical one: an invalid whitelist matches nothing, an invalid blacklist
-// blocks nothing.
+// TestNamespaceFilterInvalidUTF8Entry pins the diagnostic, not just the failure:
+// the operator must be told WHICH entry and WHICH list is at fault, otherwise a
+// long list is unactionable. The silent behaviour this test used to assert is
+// gone — an uncompileable entry disabled the whole list, and the blacklist
+// ignored compile errors entirely.
 func TestNamespaceFilterInvalidUTF8Entry(t *testing.T) {
 	const bad = "db.bad\xffname"
 
-	white := NewNamespaceFilter([]string{"good.coll", bad}, nil)
-	require.True(t, white.FilterNs("good.coll"), "an invalid whitelist matches nothing")
-	require.True(t, white.FilterNs("other.x"))
-	require.False(t, white.FilterNs("good.$cmd"), "the literal database map still bypasses for $cmd")
-
-	black := NewNamespaceFilter(nil, []string{"secret.coll", bad})
-	require.False(t, black.FilterNs("secret.coll"), "an invalid blacklist blocks nothing")
-	require.False(t, black.FilterNs("other.x"))
+	var msg string
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				msg = fmt.Sprint(r)
+			}
+		}()
+		NewNamespaceFilter(nil, []string{"secret.coll", bad})
+	}()
+	require.Contains(t, msg, "filter.namespace.black", "the message must name the list")
+	require.Contains(t, msg, bad, "the message must name the offending entry")
+	require.Contains(t, msg, `\xC3\xA9`, "the message must point at the correct encoding")
 
 	healthy := NewNamespaceFilter([]string{"good.coll"}, nil)
 	require.False(t, healthy.FilterNs("good.coll"), "a valid list is unaffected")
@@ -396,4 +399,38 @@ func TestNamespaceFilterHexEscapes(t *testing.T) {
 			require.Equal(t, !tt.blocked, white.FilterNs(tt.namespace), "whitelist is the mirror")
 		})
 	}
+}
+
+// TestNamespaceFilterRejectsUndecodableEntry pins that an entry which decodes to
+// invalid UTF-8 fails loudly at construction, naming the entry. \xE9 is a single
+// byte and not a valid UTF-8 sequence; letting it through used to fail the whole
+// list's compilation, which the blacklist silently ignored — disabling protection
+// for every OTHER entry too.
+func TestNamespaceFilterRejectsUndecodableEntry(t *testing.T) {
+	require.Panics(t, func() {
+		NewNamespaceFilter(nil, []string{`db.caf\xE9`, "db.secret"})
+	}, "a blacklist entry decoding to invalid UTF-8 must fail at construction")
+
+	require.Panics(t, func() {
+		NewNamespaceFilter([]string{"db.good", `db.caf\xE9`}, nil)
+	}, "the whitelist direction must fail too")
+
+	require.Panics(t, func() {
+		NewNamespaceFilter(nil, []string{"db.bad\xffname"})
+	}, "invalid UTF-8 written directly in the config is rejected as well")
+
+	// The correct multi-byte encoding must NOT be rejected.
+	require.NotPanics(t, func() {
+		b := NewNamespaceFilter(nil, []string{`db.caf\xC3\xA9`, "db.secret"})
+		require.True(t, b.FilterNs("db.café"), "the two-byte encoding names café")
+		require.True(t, b.FilterNs("db.secret"), "the unrelated entry keeps working")
+		require.False(t, b.FilterNs("db.other"))
+	})
+
+	// Plain non-ASCII written directly is fine too.
+	require.NotPanics(t, func() {
+		b := NewNamespaceFilter(nil, []string{"db.café", "db.secret"})
+		require.True(t, b.FilterNs("db.café"))
+		require.True(t, b.FilterNs("db.secret"))
+	})
 }

@@ -82,3 +82,28 @@ func TestNamespaceFilterTrailingSpaceThroughConfigLoader(t *testing.T) {
 	require.True(t, black.FilterNs("db.plain "), "the trailing-space collection is excluded")
 	require.False(t, black.FilterNs("db.plain"), "the plain collection is not")
 }
+
+// TestNamespaceFilterUndecodableEntryThroughConfigLoader is the two-entry config
+// from the review, driven through the real loader in both forms. The failure must
+// be loud: silently ignoring the blacklist compile error left db.secret unprotected.
+func TestNamespaceFilterUndecodableEntryThroughConfigLoader(t *testing.T) {
+	const conf = "filter.namespace.black = db.caf\\xE9;db.secret\n"
+
+	entries := loadNamespaceBlack(t, t.TempDir(), conf)
+	require.Equal(t, []string{`db.caf\xE9`, "db.secret"}, entries)
+	require.Panics(t, func() { NewNamespaceFilter(nil, entries) },
+		"the inline form must fail at construction, not disable the whole blacklist")
+
+	listDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(listDir, "list.txt"), []byte("db.caf\\xE9\ndb.secret\n"), 0644))
+	atEntries := loadNamespaceBlack(t, listDir, "filter.namespace.black = @@list.txt\n")
+	require.Equal(t, []string{`db.caf\xE9`, "db.secret"}, atEntries)
+	require.Panics(t, func() { NewNamespaceFilter(nil, atEntries) }, "the @@ form must fail too")
+
+	// The correct encoding loads and protects BOTH entries.
+	good := loadNamespaceBlack(t, t.TempDir(), "filter.namespace.black = db.caf\\xC3\\xA9;db.secret\n")
+	black := NewNamespaceFilter(nil, good)
+	require.True(t, black.FilterNs("db.café"))
+	require.True(t, black.FilterNs("db.secret"))
+	require.False(t, black.FilterNs("db.other"))
+}
