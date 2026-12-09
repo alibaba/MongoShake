@@ -46,8 +46,25 @@ func UnmarshalExtJSON(data []byte, canonicalOnly bool, val any) error {
 	return dec.Decode(val)
 }
 
+// V1DecodeRegistry exposes the same v1-restoring registry for mongo clients to
+// install via options.ClientOptions.SetRegistry.
+//
+// WHY both mechanisms are needed: UnmarshalBSON/UnmarshalExtJSON only cover
+// package-level bson.Unmarshal. Driver-mediated decodes (SingleResult.Decode,
+// Cursor.Decode, Cursor.All) use the CLIENT's registry, which defaults to v2's
+// "every nested document is bson.D" rule; the client registry in turn has no
+// effect on package-level bson.Unmarshal. Production paths that assert nested
+// types on driver-decoded documents (ckpt's anchor guard, quorum's currentOp
+// scan) need the registry installed on the client (#948).
+func V1DecodeRegistry() *bson.Registry {
+	return v1DecodeRegistry
+}
+
 // v1DecodeRegistry overrides only the concrete document containers; every other
 // type keeps the driver's standard decoder. Built once, read-only afterwards.
+// Its base is bson.NewRegistry(), which is exactly the driver's own default
+// client registry (mongo.defaultRegistry), so installing it changes nothing
+// beyond the three document-container decoders.
 var v1DecodeRegistry = newV1DecodeRegistry()
 
 func newV1DecodeRegistry() *bson.Registry {
