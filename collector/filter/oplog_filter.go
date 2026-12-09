@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"go.mongodb.org/mongo-driver/bson"
 
@@ -240,32 +241,93 @@ type NamespaceFilter struct {
 	whiteDBRuleMap   map[string]bool
 }
 
+// decodeNamespaceEscapes resolves the escapes that collector.conf cannot carry
+// verbatim. The loader reads line by line, trims spaces from both ends of a value
+// and from every @@ line, and does not process escapes. So a trailing space is
+// silently dropped (selecting a different collection) and a newline breaks line
+// parsing outright, while MongoDB accepts both in a namespace. \xHH names any
+// byte losslessly; \n \t \r are shorthands and \\ is a literal backslash.
+// Anything else keeps its backslash and is matched literally.
+func decodeNamespaceEscapes(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			if s[i+1] == 'x' && i+3 < len(s) {
+				hi, okHi := hexDigit(s[i+2])
+				lo, okLo := hexDigit(s[i+3])
+				if okHi && okLo {
+					b.WriteByte(hi<<4 | lo)
+					i += 3
+					continue
+				}
+			}
+			var decoded byte
+			known := true
+			switch s[i+1] {
+			case '\\':
+				decoded = '\\'
+			case 'n':
+				decoded = '\n'
+			case 't':
+				decoded = '\t'
+			case 'r':
+				decoded = '\r'
+			default:
+				known = false
+			}
+			if known {
+				b.WriteByte(decoded)
+				i++
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+func hexDigit(c byte) (byte, bool) {
+	switch {
+	case c >= '0' && c <= '9':
+		return c - '0', true
+	case c >= 'a' && c <= 'f':
+		return c - 'a' + 10, true
+	case c >= 'A' && c <= 'F':
+		return c - 'A' + 10, true
+	}
+	return 0, false
+}
+
 // convert input namespace filter to regex string
+// entries are literal namespaces, not patterns: MongoDB accepts collection names
+// containing regex metacharacters, so each entry is quoted before being joined.
 // e.g., namespace-filter = []string{"db1", "db2.collection2"}
-// return: ^(db1|db2.collection2)$|(db1\.|db2\.collection2\.).*$
+// return: ^(db1|db2\.collection2)$|^(db1\.|db2\.collection2\.).*$
 func convertToRule(input []string) string {
 	if len(input) == 0 {
 		return ""
 	}
 
-	rule1 := strings.Join(input, "|")
-
-	inputWithPrefix := make([]string, len(input))
+	quoted := make([]string, len(input))
+	quotedWithPrefix := make([]string, len(input))
 	for i, s := range input {
-		inputWithPrefix[i] = s + "."
+		name := decodeNamespaceEscapes(s)
+		quoted[i] = regexp.QuoteMeta(name)
+		quotedWithPrefix[i] = regexp.QuoteMeta(name + ".")
 	}
-	rule2 := strings.Join(inputWithPrefix, "|")
 
-	rule1R := strings.Replace(rule1, ".", "\\.", -1)
-	rule2R := strings.Replace(rule2, ".", "\\.", -1)
-
-	return fmt.Sprintf("^(%s)$|^(%s).*$", rule1R, rule2R)
+	return fmt.Sprintf("^(%s)$|^(%s).*$", strings.Join(quoted, "|"), strings.Join(quotedWithPrefix, "|"))
 }
 
 func covertToWhiteDBRule(input []string) map[string]bool {
 	whiteDBRuleMap := map[string]bool{}
 	for _, ns := range input {
-		db := strings.SplitN(ns, ".", 2)[0]
+		// decode first, so the $cmd exception keys match the same names the rules do
+		db := strings.SplitN(decodeNamespaceEscapes(ns), ".", 2)[0]
 		whiteDBRuleMap[db] = true
 	}
 	return whiteDBRuleMap
@@ -279,7 +341,33 @@ func compileNamespaceRule(input []string) (*regexp.Regexp, error) {
 	return regexp.Compile(rule)
 }
 
+// ValidateNamespaceEntries reports the first entry that cannot name a namespace.
+// All entries share one pattern, so a single uncompileable entry would otherwise
+// disable the whole list — and the blacklist ignores compile errors, silently
+// dropping protection for every other entry. \xHH can produce a lone byte that is
+// not valid UTF-8 (e.g. \xE9 rather than \xC3\xA9), so check the decoded form.
+// SanitizeOptions calls this before leader election so a standby rejects the
+// config while it can still be fixed, rather than failing at failover.
+func ValidateNamespaceEntries(input []string) error {
+	for _, entry := range input {
+		if decoded := decodeNamespaceEscapes(entry); !utf8.ValidString(decoded) {
+			return fmt.Errorf("entry [%s] is not valid UTF-8 after decoding; "+
+				"use \\xHH per byte of the UTF-8 encoding (e.g. \\xC3\\xA9 for é)", entry)
+		}
+	}
+	return nil
+}
+
+func rejectUndecodableEntries(list string, input []string) {
+	if err := ValidateNamespaceEntries(input); err != nil {
+		l.Logger.Panicf("filter.namespace.%s %v", list, err)
+	}
+}
+
 func NewNamespaceFilter(white, black []string) *NamespaceFilter {
+	rejectUndecodableEntries("white", white)
+	rejectUndecodableEntries("black", black)
+
 	// Compile once per filter instead of once per namespace. Preserve the
 	// previous MatchString error handling: invalid patterns match nothing.
 	whiteRule, whiteErr := compileNamespaceRule(white)

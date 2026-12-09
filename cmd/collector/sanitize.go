@@ -735,6 +735,15 @@ func checkConflict() error {
 	if len(conf.Options.FilterNamespaceBlack) != 0 && len(conf.Options.FilterNamespaceWhite) != 0 {
 		return fmt.Errorf("at most one of {filter.namespace.black, filter.namespace.white} can be given")
 	}
+	// Validate here, before leader election: a standby otherwise waits as a
+	// follower and only builds the filter after promotion, so a bad list would
+	// surface as a failed failover rather than a rejected config.
+	if err := filter.ValidateNamespaceEntries(conf.Options.FilterNamespaceWhite); err != nil {
+		return fmt.Errorf("filter.namespace.white: %w", err)
+	}
+	if err := filter.ValidateNamespaceEntries(conf.Options.FilterNamespaceBlack); err != nil {
+		return fmt.Errorf("filter.namespace.black: %w", err)
+	}
 	// filter - filter.pass.special.db
 	if len(conf.Options.FilterPassSpecialDb) != 0 {
 		// init ns
