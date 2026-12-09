@@ -466,6 +466,25 @@ These are the only non-mechanical edits. Each is enumerated so a reviewer can ch
 3. `oplog/timestamp_compare_test.go` — delete the second assertion (`assert.Equal(t, c.want, primitive.CompareTimestamp(c.a, c.b), ...)`) and its message. It was a deliberate compile tripwire; the flip owns removing it. Keep the `c.a.Compare(c.b)` assertion and all seven cases.
 4. Any remaining compile error is **not** expected. If one appears, stop and report it rather than inventing a fix — it means the residue list was incomplete.
 
+**Residues discovered later, when rebasing onto a develop that had advanced.**
+New upstream code keeps introducing v1-only API usage, so expect this list to grow
+on every rebase. Resolve mechanical conflicts by taking the upstream side and
+re-running the script, then work through whatever the compiler reports:
+
+- `options.Update()` was **renamed to `options.UpdateOne()`** in v2.
+- `options.Find()` returns `*FindOptionsBuilder`, not `*FindOptions`. Any hook or
+  helper typed against `*options.FindOptions` must take
+  `options.Lister[options.FindOptions]` instead.
+- `IndexModel.Options` takes `*IndexOptionsBuilder`; `&options.IndexOptions{}`
+  becomes `options.Index()`.
+- `IndexView.DropOne` returns **one** value in v2 (`error`), not two.
+- New `mongo.NewClient` + `Client.Connect(ctx)` pairs appear in upstream code
+  (e.g. `quorum/quorum.go`); convert each to `mongo.Connect(opts)`.
+- New tests may call `DecodeBytes()`; convert to `Raw()`.
+- New **mtest consumers** appear upstream (e.g.
+  `executor/bulk_update_overlap_test.go`). Check which symbols they use against
+  the harness surface before assuming an import swap is enough.
+
 - [ ] **Step 7: Build and iterate**
 
 ```bash
