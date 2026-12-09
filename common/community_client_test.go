@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/alibaba/MongoShake/v2/unit_test_common"
 )
@@ -112,13 +112,13 @@ func TestCommonFunctions(t *testing.T) {
 		assert.Equal(t, result, false, "")
 
 		// create time series collection testTimeSeriesCollection
-		var cco options.CreateCollectionOptions
+		cco := options.CreateCollection()
 		tso := options.TimeSeries()
 		tso.SetTimeField("ts")
 		tso.SetMetaField("meta")
 		tso.SetGranularity("seconds")
 		cco.SetTimeSeriesOptions(tso)
-		err = conn.Client.Database(testDb).CreateCollection(context.Background(), testTimeSeriesCollection, &cco)
+		err = conn.Client.Database(testDb).CreateCollection(context.Background(), testTimeSeriesCollection, cco)
 		assert.Equal(t, err, nil, "")
 
 		result = conn.IsTimeSeriesCollection(testDb, testTimeSeriesCollection)

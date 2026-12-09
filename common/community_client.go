@@ -9,14 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/event"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/mongo/readconcern"
-	"go.mongodb.org/mongo-driver/mongo/readpref"
-	"go.mongodb.org/mongo-driver/mongo/writeconcern"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/event"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -32,19 +31,40 @@ func NewMongoCommunityConn(url string, connectMode string, timeout bool, readCon
 	return newMongoCommunityConnWithMonitor(url, connectMode, timeout, readConcern, writeConcern, sslRootFile, nil)
 }
 
-func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bool, readConcern,
-	writeConcern string, sslRootFile string, monitor *event.CommandMonitor) (*MongoCommunityConn, error) {
-
-	// URL encoding at first
-	encodedURL, err := EncodeMongoURI(url)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encode MongoDB URL: %v", err)
+// readConcernFor maps a concern level to a constructor. Driver v2 removes
+// readconcern.New(Level(...)), so only named levels can be expressed.
+func readConcernFor(level string) (*readconcern.ReadConcern, error) {
+	switch level {
+	case ReadWriteConcernDefault:
+		return nil, nil
+	case ReadWriteConcernLocal:
+		return readconcern.Local(), nil
+	case ReadWriteConcernMajority:
+		return readconcern.Majority(), nil
+	case ReadWriteConcernLinearizable:
+		return readconcern.Linearizable(), nil
+	case ReadWriteConcernAvailable:
+		return readconcern.Available(), nil
+	case "snapshot":
+		return readconcern.Snapshot(), nil
+	default:
+		return nil, fmt.Errorf("unsupported read concern %q", level)
 	}
-	l.Logger.Debugf("encodedURL:[%v]", encodedURL)
+}
+
+func buildClientOptions(encodedURL, connectMode string, timeout bool, readConcern,
+	writeConcern, sslRootFile string) (*options.ClientOptions, error) {
 
 	clientOps := options.Client().ApplyURI(encodedURL)
-	clientOps.SetMonitor(monitor)
-	//clientOps := options.Client().ApplyURI(url)
+
+	// Driver v2 decodes EVERY nested document as bson.D, while v1 propagated the
+	// destination container's type (bson.M -> nested bson.M, bson.D -> nested
+	// bson.D). Production code asserts on that nesting for driver-decoded
+	// documents (ckpt's anchor guard reads listCollections/listIndexes, quorum
+	// reads currentOp). The client registry covers SingleResult.Decode and
+	// Cursor.Decode/All; it does NOT affect package-level bson.Unmarshal, which
+	// UnmarshalBSON/UnmarshalExtJSON handle separately. Both are needed (#948).
+	clientOps.SetRegistry(V1DecodeRegistry())
 
 	// tls tlsInsecure + tlsCaFile
 	if sslRootFile != "" {
@@ -57,16 +77,17 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 	}
 
 	// read concern
-	switch readConcern {
-	case ReadWriteConcernDefault:
-	default:
-		clientOps.SetReadConcern(readconcern.New(readconcern.Level(readConcern)))
+	rc, err := readConcernFor(readConcern)
+	if err != nil {
+		return nil, err
+	}
+	if rc != nil {
+		clientOps.SetReadConcern(rc)
 	}
 
 	// write concern
-	switch writeConcern {
-	case ReadWriteConcernMajority:
-		clientOps.SetWriteConcern(writeconcern.New(writeconcern.WMajority()))
+	if writeConcern == ReadWriteConcernMajority {
+		clientOps.SetWriteConcern(writeconcern.Majority())
 	}
 
 	// read pref
@@ -93,18 +114,33 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 		clientOps.SetConnectTimeout(20 * time.Minute)
 	}
 
+	return clientOps, nil
+}
+
+func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bool, readConcern,
+	writeConcern string, sslRootFile string, monitor *event.CommandMonitor) (*MongoCommunityConn, error) {
+
+	// URL encoding at first
+	encodedURL, err := EncodeMongoURI(url)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode MongoDB URL: %v", err)
+	}
+	l.Logger.Debugf("encodedURL:[%v]", encodedURL)
+
+	clientOps, err := buildClientOptions(encodedURL, connectMode, timeout, readConcern, writeConcern, sslRootFile)
+	if err != nil {
+		return nil, err
+	}
+	clientOps.SetMonitor(monitor)
+
 	//clientOps.SetMaxConnIdleTime(1 * time.Hour)
 
 	// create default context
 	ctx := context.Background()
 
 	// connect
-	client, err := mongo.NewClient(clientOps)
+	client, err := mongo.Connect(clientOps)
 	if err != nil {
-		return nil, fmt.Errorf("new client failed: %v", err)
-	}
-	if err := client.Connect(ctx); err != nil {
-		disconnect(client)
 		return nil, fmt.Errorf("connect to %s failed: %v", BlockMongoUrlPassword(url, "***"), err)
 	}
 
@@ -162,7 +198,7 @@ func (conn *MongoCommunityConn) HasOplogNs(queryCondition bson.M) bool {
 func (conn *MongoCommunityConn) AcquireReplicaSetName() string {
 
 	res, err := conn.Client.Database("admin").
-		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).Raw()
 	if err != nil {
 		l.Logger.Warnf("Replica set name not found in system.replset: %v", err)
 		return ""
@@ -289,23 +325,23 @@ func isIndexScanSkipError(err error) bool {
 	return false
 }
 
-func (conn *MongoCommunityConn) CurrentDate() primitive.Timestamp {
+func (conn *MongoCommunityConn) CurrentDate() bson.Timestamp {
 
 	res, _ := conn.Client.Database("admin").
-		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).Raw()
 
 	t, i, ok := res.Lookup("operationTime").TimestampOK()
 	if !ok {
 		l.Logger.Warnf("Replica set operationTime not found, res[%v]", res)
-		return primitive.Timestamp{T: uint32(time.Now().Unix()), I: 0}
+		return bson.Timestamp{T: uint32(time.Now().Unix()), I: 0}
 	}
 
-	return primitive.Timestamp{T: t, I: i}
+	return bson.Timestamp{T: t, I: i}
 }
 
 func (conn *MongoCommunityConn) IsTimeSeriesCollection(dbName string, collName string) bool {
 	res, _ := conn.Client.Database(dbName).
-		RunCommand(conn.ctx, bson.D{{"collStats", collName}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"collStats", collName}}).Raw()
 
 	_, timeseries := res.Lookup("timeseries").DocumentOK()
 

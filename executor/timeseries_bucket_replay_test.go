@@ -9,10 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
@@ -435,17 +434,17 @@ func TestSystemViewsApplyOpsReplay(t *testing.T) {
 
 // latestOplogTs returns the timestamp of the newest oplog entry, or a zero
 // timestamp when the oplog is still empty.
-func latestOplogTs(client *mongo.Client) (primitive.Timestamp, error) {
+func latestOplogTs(client *mongo.Client) (bson.Timestamp, error) {
 	var entry struct {
-		Ts primitive.Timestamp `bson:"ts"`
+		Ts bson.Timestamp `bson:"ts"`
 	}
 	err := client.Database("local").Collection("oplog.rs").FindOne(nil, bson.M{},
 		options.FindOne().SetSort(bson.D{{Key: "ts", Value: -1}})).Decode(&entry)
 	if errors.Is(err, mongo.ErrNoDocuments) {
-		return primitive.Timestamp{}, nil
+		return bson.Timestamp{}, nil
 	}
 	if err != nil {
-		return primitive.Timestamp{}, err
+		return bson.Timestamp{}, err
 	}
 	return entry.Ts, nil
 }
@@ -498,11 +497,11 @@ func tsbCanonical(v interface{}) string {
 			parts = append(parts, tsbCanonical(e))
 		}
 		return "[" + strings.Join(parts, ",") + "]"
-	case primitive.DateTime:
+	case bson.DateTime:
 		return t.Time().UTC().Format(time.RFC3339Nano)
-	case primitive.ObjectID:
+	case bson.ObjectID:
 		return t.Hex()
-	case primitive.Binary:
+	case bson.Binary:
 		return fmt.Sprintf("bin(%d):%x", t.Subtype, t.Data)
 	case []byte:
 		return fmt.Sprintf("%x", t)

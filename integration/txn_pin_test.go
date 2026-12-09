@@ -45,10 +45,9 @@ import (
 	"testing"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -85,7 +84,7 @@ func dial(t *testing.T, url string) *mongo.Client {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	client, err := mongo.Connect(ctx, options.Client().ApplyURI(url).SetDirect(true))
+	client, err := mongo.Connect(options.Client().ApplyURI(url).SetDirect(true))
 	if err != nil {
 		t.Skipf("integration env not ready: %v", err)
 	}
@@ -281,7 +280,7 @@ func waitDocIn(t *testing.T, client *mongo.Client, db, coll string, id interface
 	t.Fatalf("doc %v not synced to target %s.%s within %v", id, db, coll, timeout)
 }
 
-func packed(ts primitive.Timestamp) int64 {
+func packed(ts bson.Timestamp) int64 {
 	return int64(ts.T)<<32 | int64(ts.I)
 }
 
@@ -310,7 +309,7 @@ func startHeartbeat(t *testing.T, coll *mongo.Collection, runID string) func() {
 	return func() { close(stop); <-done }
 }
 
-func latestOplogTs(t *testing.T, src *mongo.Client) primitive.Timestamp {
+func latestOplogTs(t *testing.T, src *mongo.Client) bson.Timestamp {
 	t.Helper()
 	var doc bson.M
 	err := src.Database("local").Collection("oplog.rs").FindOne(
@@ -320,7 +319,7 @@ func latestOplogTs(t *testing.T, src *mongo.Client) primitive.Timestamp {
 	if err != nil {
 		t.Fatalf("read latest oplog ts: %v", err)
 	}
-	ts, ok := doc["ts"].(primitive.Timestamp)
+	ts, ok := doc["ts"].(bson.Timestamp)
 	if !ok {
 		t.Fatalf("latest oplog entry has no ts: %v", doc)
 	}
@@ -365,7 +364,7 @@ func latestPrepareTs(t *testing.T, shard1 *mongo.Client) int64 {
 			options.FindOne().SetSort(bson.D{{Key: "$natural", Value: -1}}),
 		).Decode(&doc)
 		if err == nil {
-			if ts, ok := doc["ts"].(primitive.Timestamp); ok {
+			if ts, ok := doc["ts"].(bson.Timestamp); ok {
 				return packed(ts)
 			}
 		}

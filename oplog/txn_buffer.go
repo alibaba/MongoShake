@@ -11,8 +11,7 @@ import (
 	"fmt"
 	"sync"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 var ErrBufferClosed = errors.New("transaction buffer already closed")
@@ -203,7 +202,7 @@ func (state *txnState) checkTxnChain(meta TxnMeta) error {
 	if !ok {
 		return fail("prevOpTime.ts is not a BSON timestamp")
 	}
-	previous := TxnOpTime{Timestamp: primitive.Timestamp{T: sec, I: inc}}
+	previous := TxnOpTime{Timestamp: bson.Timestamp{T: sec, I: inc}}
 	if value, err := raw.LookupErr("t"); err == nil {
 		term, ok := value.Int64OK()
 		if !ok {
@@ -212,7 +211,7 @@ func (state *txnState) checkTxnChain(meta TxnMeta) error {
 		previous.Term = &term
 	}
 	if !state.chainStarted {
-		if previous.Timestamp != (primitive.Timestamp{}) {
+		if previous.Timestamp != (bson.Timestamp{}) {
 			return fail(fmt.Sprintf("missing first data entry: first received envelope refers to %v", previous))
 		}
 		return nil
@@ -498,7 +497,7 @@ func bsonDocToOplog(doc bson.D) (*ParsedLog, error) {
 			}
 			op.Query = d
 		case "ui":
-			u, ok := v.Value.(primitive.Binary)
+			u, ok := v.Value.(bson.Binary)
 			if !ok {
 				return nil, fmt.Errorf(opConvertErrorFmt, "ui field", "not binary data")
 			}

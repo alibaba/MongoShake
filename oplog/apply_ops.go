@@ -3,8 +3,7 @@ package oplog
 import (
 	"fmt"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // NormalizeApplyOps extracts and normalizes applyOps into []bson.D so callers
@@ -35,7 +34,7 @@ func NormalizeApplyOps(logObject bson.D) ([]bson.D, error) {
 			ops = append(ops, doc)
 		}
 		return ops, nil
-	case primitive.A:
+	case bson.A:
 		ops := make([]bson.D, 0, len(v))
 		for _, ele := range v {
 			doc, ok := ele.(bson.D)

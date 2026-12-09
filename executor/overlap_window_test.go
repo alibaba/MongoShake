@@ -8,10 +8,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -29,9 +28,9 @@ import (
 const overlapColl = "overlap_window_1047"
 
 // window boundary far from wall clock: only the packed comparison matters
-var overlapWindowTs = primitive.Timestamp{T: 2000000000, I: 0}
+var overlapWindowTs = bson.Timestamp{T: 2000000000, I: 0}
 
-func overlapRecord(id interface{}, version int, ts primitive.Timestamp) *OplogRecord {
+func overlapRecord(id interface{}, version int, ts bson.Timestamp) *OplogRecord {
 	return &OplogRecord{
 		original: &PartialLogWithCallback{
 			partialLog: &oplog.PartialLog{
@@ -49,12 +48,12 @@ func overlapRecord(id interface{}, version int, ts primitive.Timestamp) *OplogRe
 	}
 }
 
-func overlapInWindowTs() primitive.Timestamp {
-	return primitive.Timestamp{T: overlapWindowTs.T - 1, I: 1}
+func overlapInWindowTs() bson.Timestamp {
+	return bson.Timestamp{T: overlapWindowTs.T - 1, I: 1}
 }
 
-func overlapOutWindowTs() primitive.Timestamp {
-	return primitive.Timestamp{T: overlapWindowTs.T + 1, I: 1}
+func overlapOutWindowTs() bson.Timestamp {
+	return bson.Timestamp{T: overlapWindowTs.T + 1, I: 1}
 }
 
 func overlapSetup(t *testing.T, conn *utils.MongoCommunityConn, seedVersion int) {
@@ -66,10 +65,10 @@ func overlapSetup(t *testing.T, conn *utils.MongoCommunityConn, seedVersion int)
 	require.NoError(t, err)
 }
 
-func overlapNewestTs(t *testing.T, conn *utils.MongoCommunityConn) primitive.Timestamp {
+func overlapNewestTs(t *testing.T, conn *utils.MongoCommunityConn) bson.Timestamp {
 	t.Helper()
 	var doc struct {
-		Ts primitive.Timestamp `bson:"ts"`
+		Ts bson.Timestamp `bson:"ts"`
 	}
 	err := conn.Client.Database("local").Collection("oplog.rs").FindOne(context.Background(),
 		bson.M{}, options.FindOne().SetSort(bson.D{{Key: "$natural", Value: -1}})).Decode(&doc)
@@ -77,7 +76,7 @@ func overlapNewestTs(t *testing.T, conn *utils.MongoCommunityConn) primitive.Tim
 	return doc.Ts
 }
 
-func overlapNsOpCount(t *testing.T, conn *utils.MongoCommunityConn, op string, since primitive.Timestamp) int64 {
+func overlapNsOpCount(t *testing.T, conn *utils.MongoCommunityConn, op string, since bson.Timestamp) int64 {
 	t.Helper()
 	n, err := conn.Client.Database("local").Collection("oplog.rs").CountDocuments(context.Background(),
 		bson.M{"ns": testDb + "." + overlapColl, "op": op, "ts": bson.M{"$gt": since}})
@@ -595,7 +594,7 @@ func TestBulkWriterWindowUpdateTolerance(t *testing.T) {
 	require.NoError(t, err)
 
 	// $set on a.b against a scalar a is necessarily PathNotViable (code 28)
-	updateRecord := func(ts primitive.Timestamp) *OplogRecord {
+	updateRecord := func(ts bson.Timestamp) *OplogRecord {
 		return &OplogRecord{
 			original: &PartialLogWithCallback{
 				partialLog: &oplog.PartialLog{

@@ -5,8 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -413,7 +412,7 @@ func stringHashValue(s string) uint32 {
 
 func Hash(hashObject interface{}) uint32 {
 	switch object := hashObject.(type) {
-	case primitive.ObjectID:
+	case bson.ObjectID:
 		return stringHashValue(object.Hex())
 	case string:
 		return stringHashValue(object)

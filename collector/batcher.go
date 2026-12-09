@@ -5,8 +5,7 @@ import (
 	"time"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
@@ -27,7 +26,7 @@ var (
 		Parsed: &oplog.PartialLog{ // initial fake oplog only used in comparison
 			ParsedLog: oplog.ParsedLog{
 				// fake timestamp that doesn't appear in reality, must be the smallest ts for compare in SetLastLog
-				Timestamp: primitive.Timestamp{T: 0, I: 0},
+				Timestamp: bson.Timestamp{T: 0, I: 0},
 				Operation: "meaningless operation",
 			},
 		},
@@ -46,9 +45,9 @@ func getTargetDelay() int64 {
 	}
 }
 
-func getExitPoint() primitive.Timestamp {
+func getExitPoint() bson.Timestamp {
 	if utils.IncrSentinelOptions.ExitPoint <= 0 {
-		return primitive.Timestamp{}
+		return bson.Timestamp{}
 	}
 
 	// change to timestamp
@@ -203,7 +202,7 @@ func (batcher *Batcher) filter(log *oplog.PartialLog) bool {
 	// DDL is disabled when timestamp <= fullSyncFinishPosition
 	// v2.4.10: do not crash when "fetch_method" == "change_stream"
 	if ddlFilter.Filter(log) &&
-		primitive.CompareTimestamp(log.Timestamp, batcher.syncer.fullSyncFinishPosition) <= 0 &&
+		log.Timestamp.Compare(batcher.syncer.fullSyncFinishPosition) <= 0 &&
 		conf.Options.IncrSyncMongoFetchMethod == utils.VarIncrSyncMongoFetchMethodOplog {
 		l.Logger.Panicf("%s ddl oplog found[%v] when oplog timestamp[%v] less than fullSyncFinishPosition[%v]",
 			batcher.syncer, log, log.Timestamp,
@@ -299,14 +298,14 @@ func (batcher *Batcher) getBatchWithDelay() ([]*oplog.GenericOplog, bool) {
 	lastOplog := mergeBatch[len(mergeBatch)-1].Parsed
 
 	if !exitPoint.IsZero() &&
-		primitive.CompareTimestamp(lastOplog.Timestamp, batcher.syncer.fullSyncFinishPosition) > 0 &&
-		primitive.CompareTimestamp(exitPoint, lastOplog.Timestamp) < 0 {
+		lastOplog.Timestamp.Compare(batcher.syncer.fullSyncFinishPosition) > 0 &&
+		exitPoint.Compare(lastOplog.Timestamp) < 0 {
 		// only run detail judgement when exit point is bigger than the last one
 		l.Logger.Infof("%s exitPoint[%v] < lastOplog.Timestamp[%v]", batcher.syncer, exitPoint, lastOplog.Timestamp)
 		var i int
 		for i = range mergeBatch {
 			// fmt.Println(exitPoint, mergeBatch[i].Parsed.Timestamp)
-			if primitive.CompareTimestamp(exitPoint, mergeBatch[i].Parsed.Timestamp) < 0 {
+			if exitPoint.Compare(mergeBatch[i].Parsed.Timestamp) < 0 {
 				l.Logger.Infof("%s exitPoint[%v] < current.Timestamp[%v]", batcher.syncer,
 					exitPoint, mergeBatch[i].Parsed.Timestamp)
 				break
@@ -320,7 +319,7 @@ func (batcher *Batcher) getBatchWithDelay() ([]*oplog.GenericOplog, bool) {
 	if delay > 0 {
 		firstOplog := mergeBatch[0].Parsed
 		// do not wait delay when oplog time less than fullSyncFinishPosition
-		if primitive.CompareTimestamp(firstOplog.Timestamp, batcher.syncer.fullSyncFinishPosition) > 0 {
+		if firstOplog.Timestamp.Compare(batcher.syncer.fullSyncFinishPosition) > 0 {
 			for {
 				// only run sleep if delay > 0
 				// re-fetch delay in every round
@@ -504,7 +503,7 @@ func (batcher *Batcher) setLastOplog() bool {
 		if ele != nil && len(ele) > 0 {
 			allEmpty = false
 			rawLast := ele[len(ele)-1]
-			if primitive.CompareTimestamp(rawLast.Parsed.Timestamp, batcher.lastOplog.Parsed.Timestamp) > 0 {
+			if rawLast.Parsed.Timestamp.Compare(batcher.lastOplog.Parsed.Timestamp) > 0 {
 				batcher.lastOplog = rawLast
 			}
 		}

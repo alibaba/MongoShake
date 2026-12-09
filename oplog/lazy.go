@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/bsontype"
-	"go.mongodb.org/mongo-driver/x/bsonx/bsoncore"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/x/bsonx/bsoncore"
+
+	utils "github.com/alibaba/MongoShake/v2/common"
 )
 
 // ParseRaw decodes oplog metadata while borrowing CRUD payloads from input.
@@ -33,9 +34,9 @@ func ParseRaw(input []byte) (*PartialLog, error) {
 			value := element.Value()
 			var doc bson.Raw
 			switch value.Type {
-			case bsontype.EmbeddedDocument:
+			case bson.TypeEmbeddedDocument:
 				doc = value.Document()
-			case bsontype.Null:
+			case bson.TypeNull:
 			default:
 				return nil, fmt.Errorf("oplog %s must be a document, got %s", key, value.Type)
 			}
@@ -51,7 +52,7 @@ func ParseRaw(input []byte) (*PartialLog, error) {
 	}
 	metadata = finishDocument(metadata)
 	log := &PartialLog{}
-	if err := bson.Unmarshal(metadata, &log.ParsedLog); err != nil {
+	if err := utils.UnmarshalBSON(metadata, &log.ParsedLog); err != nil {
 		return nil, err
 	}
 	switch log.Operation {
@@ -61,7 +62,7 @@ func ParseRaw(input []byte) (*PartialLog, error) {
 			return log, nil
 		}
 	}
-	return log, bson.Unmarshal(input, &log.ParsedLog)
+	return log, utils.UnmarshalBSON(input, &log.ParsedLog)
 }
 
 // Raw.Validate only checks the current document's element boundaries. Validate
@@ -85,9 +86,9 @@ func validateRawDocuments(raw bson.Raw, depth int) error {
 		value := element.Value()
 		var nested bson.Raw
 		switch value.Type {
-		case bsontype.EmbeddedDocument, bsontype.Array:
+		case bsoncore.TypeEmbeddedDocument, bsoncore.TypeArray:
 			nested = bson.Raw(value.Data)
-		case bsontype.CodeWithScope:
+		case bsoncore.TypeCodeWithScope:
 			_, scope, ok := value.CodeWithScopeOK()
 			if !ok {
 				return fmt.Errorf("invalid BSON code with scope")
@@ -131,7 +132,7 @@ func (log *ParsedLog) QueryValue() interface{} {
 func (log *ParsedLog) MaterializeObject() error {
 	if log.Object == nil && log.objectRaw != nil {
 		var object bson.D
-		if err := bson.Unmarshal(log.objectRaw, &object); err != nil {
+		if err := utils.UnmarshalBSON(log.objectRaw, &object); err != nil {
 			return err
 		}
 		log.Object = object
@@ -241,7 +242,7 @@ func (log *ParsedLog) UpdateValue() (interface{}, error) {
 	if version, ok := log.ObjectKey("$v").(int32); ok && version == 2 {
 		object := log.Object
 		if object == nil && log.objectRaw != nil {
-			if err := bson.Unmarshal(log.objectRaw, &object); err != nil {
+			if err := utils.UnmarshalBSON(log.objectRaw, &object); err != nil {
 				return nil, err
 			}
 		}
@@ -308,7 +309,7 @@ func (log ParsedLog) MarshalJSON() ([]byte, error) {
 		return nil, err
 	}
 	if log.Query == nil && log.queryRaw != nil {
-		if err := bson.Unmarshal(log.queryRaw, &log.Query); err != nil {
+		if err := utils.UnmarshalBSON(log.queryRaw, &log.Query); err != nil {
 			return nil, err
 		}
 	}

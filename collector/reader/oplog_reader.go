@@ -10,10 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -118,7 +117,7 @@ type OplogReader struct {
 
 	// findOverride injects the Find boundary for tests (e.g. a one-shot failure);
 	// nil means the real oplog Find.
-	findOverride func(ctx context.Context, query bson.M, opts *options.FindOptions) (*mongo.Cursor, error)
+	findOverride func(ctx context.Context, query bson.M, opts options.Lister[options.FindOptions]) (*mongo.Cursor, error)
 }
 
 // NewOplogReader creates reader with mongodb url
@@ -189,7 +188,7 @@ func (or *OplogReader) bumpGen() {
 }
 
 func (or *OplogReader) getQueryTimestamp() int64 {
-	return utils.TimeStampToInt64(or.query[QueryTs].(bson.M)[QueryOpGT].(primitive.Timestamp))
+	return utils.TimeStampToInt64(or.query[QueryTs].(bson.M)[QueryOpGT].(bson.Timestamp))
 }
 
 // CurrentQueryTimestamp reports the active query anchor (observability / tests).
@@ -215,7 +214,7 @@ func (or *OplogReader) NextOplog() (log *oplog.GenericOplog, err error) {
 	}
 
 	log = &oplog.GenericOplog{Raw: raw, Parsed: new(oplog.PartialLog)}
-	if err = bson.Unmarshal(raw, log.Parsed); err != nil {
+	if err = utils.UnmarshalBSON(raw, log.Parsed); err != nil {
 		return nil, err
 	}
 	return log, nil
@@ -259,7 +258,7 @@ func (or *OplogReader) fetcher() {
 	}()
 	l.Logger.Infof("start %s fetcher with src[%v] replica-name[%v] query-ts[%v]",
 		or.String(), utils.BlockMongoUrlPassword(or.src, "***"), or.replset,
-		or.query[QueryTs].(bson.M)[QueryOpGT].(primitive.Timestamp))
+		or.query[QueryTs].(bson.M)[QueryOpGT].(bson.Timestamp))
 	for {
 		if fetcherStop != nil {
 			select {

@@ -10,15 +10,15 @@ import (
 	"time"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/alibaba/MongoShake/v2/collector/ckpt"
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
 	"github.com/alibaba/MongoShake/v2/collector/transform"
 	utils "github.com/alibaba/MongoShake/v2/common"
+	"github.com/alibaba/MongoShake/v2/oplog"
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
 
@@ -250,7 +250,7 @@ func listSpecialCollectionSpecs(conn *utils.MongoCommunityConn, db string) ([]de
 			Type    string `bson:"type"`
 			Options bson.M `bson:"options"`
 		}
-		if err := bson.Unmarshal(cur.Current, &doc); err != nil {
+		if err := utils.UnmarshalBSON(cur.Current, &doc); err != nil {
 			return nil, err
 		}
 		kind := kindCapped
@@ -273,7 +273,7 @@ func createSpecialCollection(toConn *utils.MongoCommunityConn, toNS utils.NS, sp
 			Type    string `bson:"type"`
 			Options bson.M `bson:"options"`
 		}
-		if err := bson.Unmarshal(cur.Current, &doc); err != nil {
+		if err := utils.UnmarshalBSON(cur.Current, &doc); err != nil {
 			return fmt.Errorf("parse collection info of %v on the target failed: %v", toNS, err)
 		}
 		if spec.matchesTarget(doc.Type, doc.Options) {
@@ -336,7 +336,7 @@ func StartNamespaceSpecSyncForSharding(csUrl string, toConn *utils.MongoCommunit
 		return err
 	}
 	for docCursor.Next(nil) {
-		err = bson.Unmarshal(docCursor.Current, &dbSpecDoc)
+		err = utils.UnmarshalBSON(docCursor.Current, &dbSpecDoc)
 		if err != nil {
 			l.Logger.Errorf("parse docCursor.Current[%v] failed", docCursor.Current)
 			continue
@@ -385,7 +385,7 @@ func StartNamespaceSpecSyncForSharding(csUrl string, toConn *utils.MongoCommunit
 		return fmt.Errorf("find config.collections failed:%v", err)
 	}
 	for collDocCursor.Next(nil) {
-		err = bson.Unmarshal(collDocCursor.Current, &colSpecDoc)
+		err = utils.UnmarshalBSON(collDocCursor.Current, &colSpecDoc)
 		if err != nil {
 			l.Logger.Errorf("parse colDocCursor.Current[%v] failed", collDocCursor.Current)
 			continue
@@ -492,13 +492,13 @@ func StartIndexSync(indexMap map[utils.NS][]bson.D, toUrl string,
 						}
 						newIndex = append(newIndex, v)
 					}
-					newIndex = append(newIndex, primitive.E{Key: "background", Value: background})
+					newIndex = append(newIndex, bson.E{Key: "background", Value: background})
 					if out := conn.Client.Database(toNS.Database).RunCommand(nil, bson.D{
 						{"createIndexes", toNS.Collection},
 						{"indexes", []bson.D{newIndex}},
 					}); out.Err() != nil {
 						l.Logger.Warnf("Create index %v for ns %v of dest mongodb failed, this index is skipped. %v",
-							newIndex.Map()["name"], ns, out.Err())
+							oplog.GetKey(newIndex, "name"), ns, out.Err())
 					}
 				}
 				l.Logger.Infof("Create indexes for ns %v of dest mongodb finish", toNS)
@@ -812,7 +812,7 @@ func (syncer *DBSyncer) splitSync(reader *DocumentReader, colExecutor *Collectio
 		// transform dbRef for document
 		if len(conf.Options.TransformNamespace) > 0 && conf.Options.IncrSyncDBRef {
 			var docData bson.D
-			if err := bson.Unmarshal(doc, &docData); err != nil {
+			if err := utils.UnmarshalBSON(doc, &docData); err != nil {
 				l.Logger.Errorf("splitter reader[%v] do bson unmarshal %v failed. %v", reader, doc, err)
 			} else {
 				docData = transform.TransformDBRef(docData, reader.ns.Database, syncer.nsTrans)

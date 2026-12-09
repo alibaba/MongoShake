@@ -13,8 +13,8 @@ import (
 	utils "github.com/alibaba/MongoShake/v2/common"
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // Use a dedicated hidden secondary with replication paused after seeding oplog
@@ -85,7 +85,7 @@ func TestGetAllTimestampStandaloneMatchesReaderLive(t *testing.T) {
 			require.Equal(t, newest, r.getNewestTimestamp())
 			require.True(t, r.oplogsCursor.Next(context.Background()))
 			want, err := conn.Client.Database("local").Collection(utils.OplogNS).FindOne(context.Background(),
-				bson.M{"ts": bson.M{"$gt": utils.Int64ToTimestamp(oldest)}}, options.FindOne().SetSort(bson.D{{Key: "$natural", Value: 1}})).DecodeBytes()
+				bson.M{"ts": bson.M{"$gt": utils.Int64ToTimestamp(oldest)}}, options.FindOne().SetSort(bson.D{{Key: "$natural", Value: 1}})).Raw()
 			require.NoError(t, err)
 			require.Equal(t, []byte(want), []byte(r.oplogsCursor.Current), "real incremental cursor must return the same complete BSON entry")
 		})

@@ -8,9 +8,8 @@ import (
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/event"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/event"
 )
 
 func TestTimestampQueryMonitorActualConnection(t *testing.T) {
@@ -24,7 +23,7 @@ func TestTimestampQueryMonitorActualConnection(t *testing.T) {
 	})
 	monitor := timestampQueryMonitor("mongodb://user:secret@seed:27017", VarMongoConnectModeStandalone)
 	reply, err := bson.Marshal(bson.M{"cursor": bson.M{
-		"ns": "local.oplog.rs", "firstBatch": bson.A{bson.M{"ts": primitive.Timestamp{T: 123, I: 7}}},
+		"ns": "local.oplog.rs", "firstBatch": bson.A{bson.M{"ts": bson.Timestamp{T: 123, I: 7}}},
 	}})
 	require.NoError(t, err)
 	e := &event.CommandSucceededEvent{CommandFinishedEvent: event.CommandFinishedEvent{
@@ -40,7 +39,7 @@ func TestTimestampQueryMonitorActualConnection(t *testing.T) {
 
 	// Unrelated queries, empty results and malformed timestamps cannot claim a read.
 	for _, reply := range []bson.M{
-		{"cursor": bson.M{"ns": "local.other", "firstBatch": bson.A{bson.M{"ts": primitive.Timestamp{T: 1}}}}},
+		{"cursor": bson.M{"ns": "local.other", "firstBatch": bson.A{bson.M{"ts": bson.Timestamp{T: 1}}}}},
 		{"cursor": bson.M{"ns": "local.oplog.rs", "firstBatch": bson.A{}}},
 		{"cursor": bson.M{"ns": "local.oplog.rs", "firstBatch": bson.A{bson.M{"ts": "invalid"}}}},
 	} {

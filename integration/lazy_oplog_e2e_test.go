@@ -55,10 +55,9 @@ import (
 	"testing"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -93,7 +92,7 @@ func lzDial(t *testing.T, url string) *mongo.Client {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	client, err := mongo.Connect(ctx, options.Client().ApplyURI(url).SetDirect(true))
+	client, err := mongo.Connect(options.Client().ApplyURI(url).SetDirect(true))
 	if err != nil {
 		t.Skipf("integration env not ready: %v", err)
 	}
@@ -332,9 +331,9 @@ func TestLazyOplogEndToEnd(t *testing.T) {
 		t.Fatalf("create unique index: %v", err)
 	}
 
-	oid1 := primitive.NewObjectID()
-	oid2 := primitive.NewObjectID()
-	oid3 := primitive.NewObjectID()
+	oid1 := bson.NewObjectID()
+	oid2 := bson.NewObjectID()
+	oid3 := bson.NewObjectID()
 
 	// 1. insert with rich BSON types, nesting and an array
 	doc1 := bson.D{
@@ -345,10 +344,10 @@ func TestLazyOplogEndToEnd(t *testing.T) {
 			{"age", int32(30)},
 		}},
 		{"tags", bson.A{"x", "y", "z"}},
-		{"amount", primitive.NewDecimal128(1, 2)},
-		{"when", primitive.DateTime(time.Now().UnixMilli())},
-		{"blob", primitive.Binary{Subtype: 0, Data: []byte{1, 2, 3, 255}}},
-		{"rx", primitive.Regex{Pattern: "^a", Options: "i"}},
+		{"amount", bson.NewDecimal128(1, 2)},
+		{"when", bson.DateTime(time.Now().UnixMilli())},
+		{"blob", bson.Binary{Subtype: 0, Data: []byte{1, 2, 3, 255}}},
+		{"rx", bson.Regex{Pattern: "^a", Options: "i"}},
 		{"nothing", nil},
 		{"deep", bson.D{{"l1", bson.D{{"l2", bson.D{{"l3", int64(42)}}}}}}},
 	}
@@ -395,7 +394,7 @@ func TestLazyOplogEndToEnd(t *testing.T) {
 	// 7. upsert of a brand new document
 	if _, err := scoll.UpdateOne(ctx, bson.M{"_id": oid3},
 		bson.M{"$set": bson.M{"profile": bson.D{{"email", "c@example.com"}}}},
-		options.Update().SetUpsert(true)); err != nil {
+		options.UpdateOne().SetUpsert(true)); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 
@@ -435,7 +434,7 @@ func TestLazyOplogEndToEnd(t *testing.T) {
 	} else if n != 2 {
 		t.Errorf("expected exactly 2 documents on the target, got %d", n)
 	}
-	for _, id := range []primitive.ObjectID{oid1, oid2} {
+	for _, id := range []bson.ObjectID{oid1, oid2} {
 		if n, err := tcoll.CountDocuments(ctx, bson.M{"_id": id}); err != nil {
 			t.Fatalf("count _id=%v: %v", id, err)
 		} else if n != 1 {

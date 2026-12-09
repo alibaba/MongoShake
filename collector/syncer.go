@@ -9,8 +9,7 @@ import (
 	"time"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/collector/ckpt"
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
@@ -92,7 +91,7 @@ type OplogSyncer struct {
 	// activating the batcher's DDL-before-fullFinish panic guard on those paths
 	// would crash deployments whose full sync overlapped DDL oplogs. The writer
 	// overlap window is plumbed separately via Worker.SetInitSyncFinishTs.
-	fullSyncFinishPosition primitive.Timestamp
+	fullSyncFinishPosition bson.Timestamp
 
 	ckptManager *ckpt.CheckpointManager
 	// ckptReady is closed once Start() has created the checkpoint manager and
@@ -109,7 +108,7 @@ type OplogSyncer struct {
 	// buffer            []*bson.Raw // move to persister
 	PendingQueue []chan [][]byte
 	logsQueue    []chan []*oplog.GenericOplog
-	LastFetchTs  primitive.Timestamp // the previous last fetch timestamp
+	LastFetchTs  bson.Timestamp // the previous last fetch timestamp
 	// nextQueuePosition uint64 // move to persister
 
 	// source mongo oplog/event reader
@@ -750,7 +749,7 @@ func newOplogParser(lazy bool) func([]byte) (*oplog.PartialLog, error) {
 	}
 	return func(input []byte) (*oplog.PartialLog, error) {
 		log := &oplog.PartialLog{}
-		err := bson.Unmarshal(input, &log.ParsedLog)
+		err := utils.UnmarshalBSON(input, &log.ParsedLog)
 		return log, err
 	}
 }
@@ -829,7 +828,7 @@ func (sync *OplogSyncer) deserializer(index int) {
 
 /********************************deserializer end**********************************/
 
-func sourceTimeFromTimestamp(ts primitive.Timestamp) time.Time {
+func sourceTimeFromTimestamp(ts bson.Timestamp) time.Time {
 	return time.Unix(int64(ts.T), 0).UTC()
 }
 
@@ -849,9 +848,9 @@ func extractSourceTime(raw []byte, log *oplog.PartialLog) time.Time {
 	}
 
 	var meta struct {
-		WallTime primitive.DateTime `bson:"wallTime,omitempty"`
+		WallTime bson.DateTime `bson:"wallTime,omitempty"`
 	}
-	if err := bson.Unmarshal(raw, &meta); err == nil && meta.WallTime != 0 {
+	if err := utils.UnmarshalBSON(raw, &meta); err == nil && meta.WallTime != 0 {
 		return meta.WallTime.Time().UTC()
 	}
 

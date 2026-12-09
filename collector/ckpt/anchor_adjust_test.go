@@ -8,10 +8,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -52,7 +51,7 @@ func TestAdjustFromMatchesLegacyAndCurrentEncodings(t *testing.T) {
 		ckpt interface{}
 	}{
 		{"int64_current", packed},
-		{"bson_timestamp_legacy", primitive.Timestamp{T: uint32(packed >> 32), I: uint32(packed)}},
+		{"bson_timestamp_legacy", bson.Timestamp{T: uint32(packed >> 32), I: uint32(packed)}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -258,7 +257,7 @@ func TestAnchorGuardRetryableSelfHeal(t *testing.T) {
 	_, err := m.AdjustAnchor(InitCheckpoint, int64(1700000000)<<32)
 	require.Error(t, err, "partial index must block the protected path")
 	// operator resolves: drop the partial index, create the covering unique index
-	_, err = mc.coll().Indexes().DropOne(context.Background(), "name_1")
+	err = mc.coll().Indexes().DropOne(context.Background(), "name_1")
 	require.NoError(t, err)
 	createIdx(t, mc, mongo.IndexModel{Keys: bson.D{{Key: "name", Value: 1}}, Options: options.Index().SetUnique(true).SetName("name_1")})
 	res, err := m.AdjustAnchor(InitCheckpoint, int64(1700000000)<<32)
