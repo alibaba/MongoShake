@@ -361,6 +361,22 @@ They pin `common/bson_decode.go`, which restores v1 nesting through the public
 `DefaultDocumentM()` was refuted by experiment because it forces `bson.M` even
 inside `bson.D` destinations (A21).
 
+**Two mechanisms are required, not one.** The helper above only covers
+package-level `bson.Unmarshal`. Driver-mediated decodes — `SingleResult.Decode`,
+`Cursor.Decode`, `Cursor.All` — use the **client's** registry and are unaffected by
+it. A rebase onto an advanced develop exposed this: new upstream
+`collector/ckpt/anchor_adjust.go` reads through `.Decode()` / `cursor.All()` and
+then asserts `.(bson.M)`, so the anchor guard's fail-closed behaviour silently
+broke — a production correctness bug, not merely a red test. The fix installs the
+same registry on the client via `ClientOptions.SetRegistry`, at every production
+client construction site (`utils.V1DecodeRegistry()`).
+
+So the anchor class must cover **both** paths: package-level unmarshal AND
+client-mediated decode. `common.TestClientDecodeNestedDocumentType` and
+`quorum.TestMakeSessionClientRestoresV1Nesting` pin the second path; mutation
+showed the quorum site had no coverage at all before it was added. When new
+upstream code constructs a mongo client, it must install the registry too.
+
 ## Invariants
 
 1. Retry classification must not change silently. `executor/operation.go:140`
