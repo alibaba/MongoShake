@@ -2,17 +2,32 @@
 
 # -*- coding:utf-8 -*-
 
+from __future__ import print_function
+
 import getopt
-import httplib
 import json
 import os
 import socket
 
 import sys
 import traceback
-import urllib2
+
+try:
+    import http.client as http_client
+    import urllib.request as urllib_request
+    import urllib.error as urllib_error
+except ImportError:
+    import httplib as http_client
+    import urllib2 as urllib_request
+    import urllib2 as urllib_error
 
 import time
+
+# json.loads yields unicode on Python 2 and str on Python 3
+try:
+    string_types = (str, unicode)
+except NameError:
+    string_types = (str,)
 
 MODULE_COLLECTOR = 1
 MODULE_RECEIVER = 2
@@ -41,22 +56,23 @@ calc = ['logs']
 def __get_json(host, port, spec):
     while True:
         try:
-            resp = urllib2.urlopen("http://%s:%s/%s" % (host, port, spec),
-                                   timeout=HTTP_TIMEOUT).read()
-            return json.loads(resp)
+            resp = urllib_request.urlopen("http://%s:%s/%s" % (host, port, spec),
+                                          timeout=HTTP_TIMEOUT).read()
+            # decode explicitly: json.loads only accepts bytes from Python 3.6
+            return json.loads(resp.decode("utf-8"))
         except KeyboardInterrupt:
             exit(0)
         except Exception as err:
             # retry transport failures only: a reachable endpoint answering 404 or malformed json never recovers
-            retryable = isinstance(err, (urllib2.URLError, socket.error,
-                                         httplib.BadStatusLine, httplib.IncompleteRead)) \
-                and not isinstance(err, urllib2.HTTPError)
+            retryable = isinstance(err, (urllib_error.URLError, socket.error,
+                                         http_client.BadStatusLine, http_client.IncompleteRead)) \
+                and not isinstance(err, urllib_error.HTTPError)
             if not LONG_RUN or not retryable:
                 traceback.print_exc()
                 __crash("failed")
-            print "%s - %s, retrying %s:%s in %d seconds" % (
+            print("%s - %s, retrying %s:%s in %d seconds" % (
                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()),
-                err, host, port, RETRY_INTERVAL)
+                err, host, port, RETRY_INTERVAL))
             try:
                 time.sleep(RETRY_INTERVAL)
             except KeyboardInterrupt:
@@ -68,13 +84,13 @@ def get_json(spec):
 
 
 def __crash(message):
-    print message
+    print(message)
     exit(-1)
 
 
 def usage():
-    print "Usage: ./mongoshake-stat [--host=127.0.0.1] [--port=8080] [--tables] [--queue] [--long]"
-    print "  -l, --long  keep retrying every %ds while mongo-shake is unreachable" % RETRY_INTERVAL
+    print("Usage: ./mongoshake-stat [--host=127.0.0.1] [--port=8080] [--tables] [--queue] [--long]")
+    print("  -l, --long  keep retrying every %ds while mongo-shake is unreachable" % RETRY_INTERVAL)
     exit(0)
 
 
@@ -119,10 +135,9 @@ if __name__ == "__main__":
         # |---------------|------------------|---------------------|
         header = ["|"]
         banner = ["|"]
-        keys = detail.keys()
-        keys.sort()
+        keys = sorted(detail.keys())
         for k in keys:
-            if isinstance(detail[k], unicode):
+            if isinstance(detail[k], string_types):
                 if str(k) not in exclusive:
                     banner.append("%20s |" % k)
                     header.append(("-" * 21) + "|")
@@ -144,9 +159,9 @@ if __name__ == "__main__":
             accumulation = {}
             for i in range(0, 10000000):
                 if i % 20 == 0:
-                    print header
-                    print banner
-                    print header
+                    print(header)
+                    print(banner)
+                    print(header)
                 details = get_json("repl")
                 if isinstance(details, dict):
                     # TODO : only show the first syncer !
@@ -154,15 +169,14 @@ if __name__ == "__main__":
                 i = 0
                 for detail in details:
                     line = ["|"]
-                    keys = detail.keys()
-                    keys.sort()
+                    keys = sorted(detail.keys())
                     for k in keys:
                         mk = k + str(i)
-                        if isinstance(detail[k], unicode):
+                        if isinstance(detail[k], string_types):
                             if str(k) not in exclusive:
                                 line.append("%20s |" % detail[k])
                         if isinstance(detail[k], int):
-                            if not accumulation.has_key(mk):
+                            if mk not in accumulation:
                                 accumulation[mk] = detail[k]
                                 line.append("%20s |" % "none")
                             else:
@@ -176,11 +190,11 @@ if __name__ == "__main__":
                                     line.append("%20s |" % (str(sub[key])))
 
                     line = "".join(line)
-                    print line
+                    print(line)
                     i+=1
                 endline = ["|"]
                 for k in keys:
-                    if isinstance(detail[k], unicode):
+                    if isinstance(detail[k], string_types):
                         if str(k) not in exclusive:
                             endline.append("%s|" % ("-" * 21))
                     if isinstance(detail[k], int):
@@ -189,7 +203,7 @@ if __name__ == "__main__":
                         for key in sub:
                             if str(k) + "." + str(key) not in exclusive:
                                 endline.append("%s|" % ("-"*21))
-                print "".join(endline)
+                print("".join(endline))
                 time.sleep(1)
         except KeyboardInterrupt:
             exit(0)
@@ -211,8 +225,7 @@ if __name__ == "__main__":
         worker = get_json(api)
         banner = ["%-11s" % ""]
         w = worker[0]
-        keys = w.keys()
-        keys.sort()
+        keys = sorted(w.keys())
         for col in keys:
             if str(col) not in queue_tag_exclusive:
                 banner.append("%20s" % col)
@@ -226,17 +239,16 @@ if __name__ == "__main__":
                 for w in refresh:
                     seq = w["worker_id"] if module == MODULE_COLLECTOR else w['id']
                     line.append("%11s" % (api + "-" + str(seq)))
-                    keys = w.keys()
-                    keys.sort()
+                    keys = sorted(w.keys())
                     for col in keys:
                         if str(col) not in queue_tag_exclusive:
                             line.append("%20s" % (str(w[col])))
                     line.append("\n")
 
                 os.system('clear')
-                print "\n\n"
-                print banner
-                print "".join(line)
+                print("\n\n")
+                print(banner)
+                print("".join(line))
 
                 time.sleep(1)
         except KeyboardInterrupt:
@@ -247,7 +259,7 @@ if __name__ == "__main__":
 
     elif VERBOSE_TABLE:
         if module != MODULE_RECEIVER:
-            print "Command `mongoshake-stat --tables` is not supported by collector" 
+            print("Command `mongoshake-stat --tables` is not supported by collector")
         else:
             # show tables operations
             #
@@ -277,7 +289,7 @@ if __name__ == "__main__":
                     line = []
                     time.sleep(1)
                     os.system('clear')
-                    print banner
+                    print(banner)
                     after = get_json("tables")
                     for t in after:
                         # a collection created since the last snapshot has no previous count
@@ -288,7 +300,7 @@ if __name__ == "__main__":
                         line.append("\n|%s" % ("-" * 41))
                         line.append("|%s|\n" % ("-" * 11))
 
-                    print "".join(line)
+                    print("".join(line))
                     before = after
 
             except KeyboardInterrupt:
