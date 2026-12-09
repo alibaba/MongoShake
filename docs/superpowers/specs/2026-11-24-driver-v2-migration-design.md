@@ -85,14 +85,21 @@ handshake-protocol removal (A7 artifact, section [2] discussion).
   value-vs-pointer type switches on `mongo.BulkWriteException`.
 - Any unrelated bug found along the way. Record it, file it separately.
 
-**Follow-up discovered during G4 verification (needs its own issue, not fixed
-here):** restarting onto an **un-drained disk spool** hangs at `store disk and no
-apply` with the target frozen. `StartDiskApply()` has exactly one production call
+**Follow-up discovered during G4 verification — filed as #1069, since fixed
+upstream:** restarting onto an **un-drained disk spool** hung at `store disk and no
+apply` with the target frozen. `StartDiskApply()` had exactly one production call
 site (`collector/coordinator/replication.go:376`) inside the document-replication
 completion path, but a restart whose checkpoint carries a spool name always
-selects `incr`, so the spool is never drained. This is **pre-existing**: a v1→v1
-control fails identically and the relevant logic is unchanged by the migration
+selects `incr`, so the spool was never drained. This was **pre-existing**: a v1→v1
+control failed identically and the relevant logic was unchanged by the migration
 (A23).
+
+Upstream commit `a241640` ("fix: Pebble spool recovery and prevent missed writes
+during replay handoff", #1069 / PR #1073) fixes it, touching exactly the files the
+diagnosis named (`collector/coordinator/utils.go`, `collector/persister.go`,
+`collector/syncer.go`). Both branches here are rebased onto a develop that
+contains it, so the G4 b1/b2 stall shape is no longer expected to reproduce. The
+A23 record is kept as the historical finding, not as a current defect.
 
 ## Branch strategy
 
