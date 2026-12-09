@@ -239,9 +239,9 @@ func NewOplogSyncer(
 		filterList = append(filterList, namespaceFilter)
 	}
 
-	// field-level whitelist projection (incremental, change_stream only)
-	if len(conf.Options.IncrSyncFieldWhitelistMap) != 0 {
-		filterList = append(filterList, filter.NewFieldFilter(conf.Options.IncrSyncFieldWhitelistMap))
+	// field-level whitelist/blacklist projection (incremental, change_stream only)
+	if len(conf.Options.IncrSyncFieldWhitelistMap) != 0 || len(conf.Options.IncrSyncFieldBlacklistMap) != 0 {
+		filterList = append(filterList, filter.NewFieldFilter(conf.Options.IncrSyncFieldWhitelistMap, conf.Options.IncrSyncFieldBlacklistMap))
 	}
 
 	// oplog filters. drop the oplog if any of the filter
@@ -448,6 +448,14 @@ func (sync *OplogSyncer) batcherOnce(state *batcherLoopState) {
 		if err := sync.filterOplogGid(batchedOplog); err != nil {
 			l.Logger.Panicf("%v", err)
 		}
+	}
+
+	// FieldFilter rewrites the parsed Object after the deserializer cached Raw;
+	// re-encode Raw so non-direct tunnels (file/kafka) ship the projected payload
+	// instead of the original unfiltered bytes. Runs after BatchMore and GID filter,
+	// before the first dispatch.
+	if err := sync.reencodeFieldFiltered(batchedOplog); err != nil {
+		l.Logger.Panicf("%v", err)
 	}
 
 	var newestTs int64
@@ -1029,6 +1037,26 @@ func (sync *OplogSyncer) filterOplogGid(batchedOplog [][]*oplog.GenericOplog) er
 		}
 	}
 
+	return nil
+}
+
+// reencodeFieldFiltered regenerates the cached Raw bytes for oplogs whose Object was
+// rewritten by FieldFilter. The deserializer caches Raw before the filter chain runs,
+// and non-direct tunnels (file/kafka) serialize Raw directly; without this re-encode
+// they would ship the original, unprojected document.
+func (sync *OplogSyncer) reencodeFieldFiltered(batchedOplog [][]*oplog.GenericOplog) error {
+	for _, batchGroup := range batchedOplog {
+		for _, log := range batchGroup {
+			if log.Parsed.FieldFiltered {
+				raw, err := bson.Marshal(&log.Parsed.ParsedLog)
+				if err != nil {
+					return fmt.Errorf("marshal field-filtered oplog[%v] failed: %v", log.Parsed, err)
+				}
+				log.Raw = raw
+				log.Parsed.FieldFiltered = false
+			}
+		}
+	}
 	return nil
 }
 

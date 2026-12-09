@@ -694,3 +694,65 @@ func TestStartIndexSyncFieldWhitelist(t *testing.T) {
 	assert.False(t, names["secret_1"], "non-covered single index should be skipped")
 	assert.False(t, names["a_1_secret_1"], "compound with non-covered field should be skipped")
 }
+
+func TestStartIndexSyncFieldBlacklist(t *testing.T) {
+	conn, err := utils.NewMongoCommunityConn(testMongoAddress, utils.VarMongoConnectModeStandalone, true,
+		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
+	if err != nil {
+		t.Skipf("no live mongo at %s: %v", testMongoAddress, err)
+	}
+	defer conn.Close()
+
+	const db, coll = "fb_idx_test", "c1"
+	ctx := context.Background()
+	c := conn.Client.Database(db).Collection(coll)
+	_ = c.Drop(ctx)
+	defer func() { _ = c.Drop(ctx) }()
+
+	origin := conf.Options
+	defer func() { conf.Options = origin }()
+	conf.Options.FullSyncReaderCollectionParallel = 2
+	conf.Options.FullSyncFieldBlacklistMap = map[string]map[string]struct{}{
+		"fb_idx_test.c1": {"secret": {}, "_ftsx": {}, "lang": {}},
+	}
+
+	indexMap := map[utils.NS][]bson.D{
+		{Database: db, Collection: coll}: {
+			{{Key: "v", Value: 2}, {Key: "key", Value: bson.D{{Key: "_id", Value: 1}}}, {Key: "name", Value: "_id_"}},
+			{{Key: "v", Value: 2}, {Key: "key", Value: bson.D{{Key: "a", Value: 1}}}, {Key: "name", Value: "a_1"}},
+			{{Key: "v", Value: 2}, {Key: "key", Value: bson.D{{Key: "secret", Value: 1}}}, {Key: "name", Value: "secret_1"}},
+			{{Key: "v", Value: 2}, {Key: "key", Value: bson.D{{Key: "a", Value: 1}, {Key: "secret", Value: 1}}}, {Key: "name", Value: "a_1_secret_1"}},
+			// text index: real field lives in weights, not key (review #1066 P2)
+			{{Key: "v", Value: 2}, {Key: "key", Value: bson.D{{Key: "_fts", Value: "text"}, {Key: "_ftsx", Value: 1}}},
+				{Key: "weights", Value: bson.D{{Key: "secret", Value: 1}}}, {Key: "name", Value: "secret_text"}},
+			// partial unique index whose predicate references the blacklisted field (review #1066 P1)
+			{{Key: "v", Value: 2}, {Key: "key", Value: bson.D{{Key: "a", Value: 1}}}, {Key: "unique", Value: true},
+				{Key: "partialFilterExpression", Value: bson.D{{Key: "secret", Value: nil}}}, {Key: "name", Value: "partial_unique_secret"}},
+			// ordinary unique index on _ftsx (a real field, not a text pseudo-key) (review #1066 round2 P1)
+			{{Key: "v", Value: 2}, {Key: "key", Value: bson.D{{Key: "_ftsx", Value: 1}}}, {Key: "unique", Value: true}, {Key: "name", Value: "ordinary_ftsx"}},
+			// text index whose language_override field is blacklisted (review #1066 round2 P2)
+			{{Key: "v", Value: 2}, {Key: "key", Value: bson.D{{Key: "_fts", Value: "text"}, {Key: "_ftsx", Value: 1}}},
+				{Key: "weights", Value: bson.D{{Key: "a", Value: 1}}}, {Key: "language_override", Value: "lang"}, {Key: "name", Value: "lang_text"}},
+		},
+	}
+
+	assert.NoError(t, StartIndexSync(indexMap, testMongoAddress, nil, false))
+
+	names := map[string]bool{}
+	cur, err := c.Indexes().List(ctx)
+	assert.NoError(t, err)
+	var specs []bson.M
+	assert.NoError(t, cur.All(ctx, &specs))
+	for _, s := range specs {
+		if n, ok := s["name"].(string); ok {
+			names[n] = true
+		}
+	}
+	assert.True(t, names["a_1"], "index without blacklisted field should be created")
+	assert.False(t, names["secret_1"], "blacklisted single-field index should be skipped")
+	assert.False(t, names["a_1_secret_1"], "compound with blacklisted field should be skipped")
+	assert.False(t, names["secret_text"], "text index weighting a blacklisted field should be skipped")
+	assert.False(t, names["partial_unique_secret"], "partial unique index predicate on blacklisted field should be skipped")
+	assert.False(t, names["ordinary_ftsx"], "ordinary unique index on blacklisted _ftsx should be skipped")
+	assert.False(t, names["lang_text"], "text index with blacklisted language_override field should be skipped")
+}

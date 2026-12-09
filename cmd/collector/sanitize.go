@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
@@ -432,68 +433,96 @@ func parseDupKeySkipRules() error {
 	return nil
 }
 
-// parseFieldWhitelists parses full_sync.field.whitelist / incr_sync.field.whitelist
-// (format: db.coll:f1,f2;db2.coll2:g1), validates them against filter.namespace.white
-// and each other, then populates the generated maps on conf.Options.
-func parseFieldWhitelists() error {
-	fullMap, err := parseFieldWhitelistRules(conf.Options.FullSyncFieldWhitelist, "full_sync.field.whitelist")
+// parseFieldLists parses full/incr field whitelist and blacklist (format:
+// db.coll:f1,f2;db2.coll2:g1), validates them against filter.namespace.white and
+// each other (per-ns whitelist/blacklist mutual exclusion, cross-phase mode
+// consistency, full/incr field-set equality), then populates the generated maps.
+func parseFieldLists() error {
+	fullWL, err := parseFieldRules(conf.Options.FullSyncFieldWhitelist, "full_sync.field.whitelist", false)
 	if err != nil {
 		return err
 	}
-	incrMap, err := parseFieldWhitelistRules(conf.Options.IncrSyncFieldWhitelist, "incr_sync.field.whitelist")
+	incrWL, err := parseFieldRules(conf.Options.IncrSyncFieldWhitelist, "incr_sync.field.whitelist", false)
+	if err != nil {
+		return err
+	}
+	fullBL, err := parseFieldRules(conf.Options.FullSyncFieldBlacklist, "full_sync.field.blacklist", true)
+	if err != nil {
+		return err
+	}
+	incrBL, err := parseFieldRules(conf.Options.IncrSyncFieldBlacklist, "incr_sync.field.blacklist", true)
 	if err != nil {
 		return err
 	}
 
-	if len(fullMap) == 0 && len(incrMap) == 0 {
-		conf.Options.FullSyncFieldWhitelistMap = fullMap
-		conf.Options.IncrSyncFieldWhitelistMap = incrMap
+	conf.Options.FullSyncFieldWhitelistMap = fullWL
+	conf.Options.IncrSyncFieldWhitelistMap = incrWL
+	conf.Options.FullSyncFieldBlacklistMap = fullBL
+	conf.Options.IncrSyncFieldBlacklistMap = incrBL
+
+	if len(fullWL) == 0 && len(incrWL) == 0 && len(fullBL) == 0 && len(incrBL) == 0 {
 		return nil
 	}
 
-	if len(incrMap) != 0 &&
+	if (len(incrWL) != 0 || len(incrBL) != 0) &&
 		conf.Options.IncrSyncMongoFetchMethod != utils.VarIncrSyncMongoFetchMethodChangeStream {
-		return fmt.Errorf("incr_sync.field.whitelist requires incr_sync.mongo_fetch_method = %s",
+		return fmt.Errorf("incr_sync.field.whitelist/blacklist requires incr_sync.mongo_fetch_method = %s",
 			utils.VarIncrSyncMongoFetchMethodChangeStream)
 	}
 
 	if len(conf.Options.FilterNamespaceWhite) == 0 {
-		return fmt.Errorf("field whitelist requires filter.namespace.white to be set")
+		return fmt.Errorf("field whitelist/blacklist requires filter.namespace.white to be set")
 	}
 	nsFilter := filter.NewNamespaceFilter(conf.Options.FilterNamespaceWhite, nil)
 	notCovered := make([]string, 0)
-	for ns := range fullMap {
-		if nsFilter.FilterNs(ns) {
-			notCovered = append(notCovered, ns)
-		}
-	}
-	for ns := range incrMap {
-		if nsFilter.FilterNs(ns) {
-			notCovered = append(notCovered, ns)
+	for _, m := range []map[string]map[string]struct{}{fullWL, incrWL, fullBL, incrBL} {
+		for ns := range m {
+			if nsFilter.FilterNs(ns) {
+				notCovered = append(notCovered, ns)
+			}
 		}
 	}
 	if len(notCovered) != 0 {
 		sort.Strings(notCovered)
-		return fmt.Errorf("field whitelist namespace(s) %v not covered by filter.namespace.white", notCovered)
+		return fmt.Errorf("field whitelist/blacklist namespace(s) %v not covered by filter.namespace.white", notCovered)
 	}
 
-	for ns, fullFields := range fullMap {
-		incrFields, ok := incrMap[ns]
-		if !ok {
-			continue
+	// per-ns mode resolution: whitelist and blacklist are mutually exclusive, and
+	// the full/incr phases must agree on the mode for a given ns.
+	allNs := make(map[string]struct{})
+	for _, m := range []map[string]map[string]struct{}{fullWL, incrWL, fullBL, incrBL} {
+		for ns := range m {
+			allNs[ns] = struct{}{}
 		}
-		if !fieldSetEqual(fullFields, incrFields) {
+	}
+	for ns := range allNs {
+		_, fwl := fullWL[ns]
+		_, fbl := fullBL[ns]
+		_, iwl := incrWL[ns]
+		_, ibl := incrBL[ns]
+		switch {
+		case fwl && fbl:
+			return fmt.Errorf("ns[%s] set in both full_sync.field.whitelist and full_sync.field.blacklist", ns)
+		case iwl && ibl:
+			return fmt.Errorf("ns[%s] set in both incr_sync.field.whitelist and incr_sync.field.blacklist", ns)
+		case fwl && ibl:
+			return fmt.Errorf("ns[%s] mode conflict: full_sync.field.whitelist vs incr_sync.field.blacklist", ns)
+		case fbl && iwl:
+			return fmt.Errorf("ns[%s] mode conflict: full_sync.field.blacklist vs incr_sync.field.whitelist", ns)
+		}
+		if fwl && iwl && !fieldSetEqual(fullWL[ns], incrWL[ns]) {
 			return fmt.Errorf("field whitelist mismatch for ns[%s]: full_sync=%v, incr_sync=%v",
-				ns, sortedFieldSet(fullFields), sortedFieldSet(incrFields))
+				ns, sortedFieldSet(fullWL[ns]), sortedFieldSet(incrWL[ns]))
+		}
+		if fbl && ibl && !fieldSetEqual(fullBL[ns], incrBL[ns]) {
+			return fmt.Errorf("field blacklist mismatch for ns[%s]: full_sync=%v, incr_sync=%v",
+				ns, sortedFieldSet(fullBL[ns]), sortedFieldSet(incrBL[ns]))
 		}
 	}
-
-	conf.Options.FullSyncFieldWhitelistMap = fullMap
-	conf.Options.IncrSyncFieldWhitelistMap = incrMap
 	return nil
 }
 
-func parseFieldWhitelistRules(rules []string, confName string) (map[string]map[string]struct{}, error) {
+func parseFieldRules(rules []string, confName string, rejectId bool) (map[string]map[string]struct{}, error) {
 	out := make(map[string]map[string]struct{})
 	for _, rule := range rules {
 		rule = strings.TrimSpace(rule)
@@ -518,6 +547,9 @@ func parseFieldWhitelistRules(rules []string, confName string) (map[string]map[s
 			}
 			if strings.Contains(field, ".") {
 				return nil, fmt.Errorf("%s does not support nested/dotted field [%s] in v1", confName, field)
+			}
+			if rejectId && field == "_id" {
+				return nil, fmt.Errorf("%s cannot exclude _id (it is always kept); got [%s]", confName, rule)
 			}
 			out[ns][field] = struct{}{}
 		}
@@ -578,6 +610,178 @@ func normalizeFilterOpTypes(opTypes []string) ([]string, error) {
 		out = append(out, opType)
 	}
 	return out, nil
+}
+
+// checkFieldListsShardKey rejects a field whitelist/blacklist that would exclude a
+// source shard key. The shard key travels in every change-stream documentKey and is
+// required by the full-sync orphan check, so projecting it out silently breaks
+// incremental update/delete targeting and can panic the orphan filter (review #1066).
+// It reads config.collections from the config server (or mongos); a replica-set source
+// has no config.collections and is skipped.
+func checkFieldListsShardKey() error {
+	nsSet := make(map[string]struct{})
+	for _, m := range []map[string]map[string]struct{}{
+		conf.Options.FullSyncFieldWhitelistMap, conf.Options.IncrSyncFieldWhitelistMap,
+		conf.Options.FullSyncFieldBlacklistMap, conf.Options.IncrSyncFieldBlacklistMap,
+	} {
+		for ns := range m {
+			nsSet[ns] = struct{}{}
+		}
+	}
+	if len(nsSet) == 0 {
+		return nil
+	}
+
+	// A sharded source must be readable: fail closed if config.collections cannot be
+	// read, otherwise a permission/network failure would silently skip the shard-key
+	// protection. A replica-set source has no config.collections (empty cursor).
+	sharded := conf.Options.MongoCsUrl != "" || conf.Options.MongoSUrl != "" || conf.Options.IsShardCluster()
+
+	url := conf.Options.MongoCsUrl
+	if url == "" {
+		var err error
+		if url, err = getSourceDbUrl(); err != nil {
+			return nil
+		}
+	}
+	conn, err := utils.NewMongoCommunityConn(url, utils.VarMongoConnectModeSecondaryPreferred, true,
+		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+	if err != nil {
+		return fmt.Errorf("field whitelist/blacklist shard-key check: connect [%v] failed: %v",
+			utils.BlockMongoUrlPassword(url, "***"), err)
+	}
+	defer conn.Close()
+
+	type colSpec struct {
+		Ns      string    `bson:"_id"`
+		Key     *bson.Raw `bson:"key"`
+		Dropped bool      `bson:"dropped"`
+	}
+	cur, err := conn.Client.Database("config").Collection("collections").Find(nil, bson.D{})
+	if err != nil {
+		if sharded {
+			return fmt.Errorf("field whitelist/blacklist shard-key check: read config.collections failed: %v", err)
+		}
+		return nil // replica-set source: no config.collections, no shard key to protect
+	}
+	defer cur.Close(nil)
+
+	nsShardKeys := make(map[string][]string)
+	for cur.Next(nil) {
+		var spec colSpec
+		if err := bson.Unmarshal(cur.Current, &spec); err != nil {
+			if sharded {
+				return fmt.Errorf("field whitelist/blacklist shard-key check: parse config.collections doc failed: %v", err)
+			}
+			continue
+		}
+		if spec.Dropped || spec.Key == nil {
+			continue
+		}
+		if _, want := nsSet[spec.Ns]; !want {
+			continue
+		}
+		var keyDoc bson.D
+		if err := bson.Unmarshal(*spec.Key, &keyDoc); err != nil {
+			continue
+		}
+		keys := make([]string, 0, len(keyDoc))
+		for _, e := range keyDoc {
+			keys = append(keys, e.Key)
+		}
+		nsShardKeys[spec.Ns] = keys
+	}
+	if err := cur.Err(); err != nil && sharded {
+		return fmt.Errorf("field whitelist/blacklist shard-key check: iterate config.collections failed: %v", err)
+	}
+	return validateFieldListShardKeys(nsShardKeys)
+}
+
+// validateFieldListShardKeys is the pure core of checkFieldListsShardKey: a whitelist
+// must include every shard key field, and a blacklist must not contain any. Projection
+// works on top-level fields, so a dotted shard key (a.b) is matched by its first
+// component; _id is always preserved and never excluded.
+func validateFieldListShardKeys(nsShardKeys map[string][]string) error {
+	for ns, keys := range nsShardKeys {
+		for _, key := range keys {
+			top := key
+			if i := strings.IndexByte(key, '.'); i >= 0 {
+				top = key[:i]
+			}
+			if top == "_id" {
+				continue // _id (and _id.*) is always kept by the projection
+			}
+			if wl, ok := conf.Options.FullSyncFieldWhitelistMap[ns]; ok {
+				if _, in := wl[top]; !in {
+					return fmt.Errorf("full_sync.field.whitelist for ns[%s] excludes shard key field[%s]; the source shard key must be synced", ns, key)
+				}
+			}
+			if wl, ok := conf.Options.IncrSyncFieldWhitelistMap[ns]; ok {
+				if _, in := wl[top]; !in {
+					return fmt.Errorf("incr_sync.field.whitelist for ns[%s] excludes shard key field[%s]; the source shard key must be synced", ns, key)
+				}
+			}
+			if bl, ok := conf.Options.FullSyncFieldBlacklistMap[ns]; ok {
+				if _, in := bl[top]; in {
+					return fmt.Errorf("full_sync.field.blacklist for ns[%s] excludes shard key field[%s]; the source shard key must be synced", ns, key)
+				}
+			}
+			if bl, ok := conf.Options.IncrSyncFieldBlacklistMap[ns]; ok {
+				if _, in := bl[top]; in {
+					return fmt.Errorf("incr_sync.field.blacklist for ns[%s] excludes shard key field[%s]; the source shard key must be synced", ns, key)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// checkFieldListsTimeseries rejects field-level projection on time-series collections.
+// The required timeField (and metaField) cannot be projected out, and the target is
+// created with the source's timeseries options, so the first write would fail. Fail
+// fast before any target drop/create (review #1066 round 3).
+func checkFieldListsTimeseries() error {
+	nsSet := make(map[string]struct{})
+	for _, m := range []map[string]map[string]struct{}{
+		conf.Options.FullSyncFieldWhitelistMap, conf.Options.IncrSyncFieldWhitelistMap,
+		conf.Options.FullSyncFieldBlacklistMap, conf.Options.IncrSyncFieldBlacklistMap,
+	} {
+		for ns := range m {
+			nsSet[ns] = struct{}{}
+		}
+	}
+	if len(nsSet) == 0 {
+		return nil
+	}
+	url, err := getSourceDbUrl()
+	if err != nil {
+		return nil
+	}
+	conn, err := utils.NewMongoCommunityConn(url, utils.VarMongoConnectModeSecondaryPreferred, true,
+		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+	if err != nil {
+		return fmt.Errorf("field whitelist/blacklist timeseries check: connect [%v] failed: %v",
+			utils.BlockMongoUrlPassword(url, "***"), err)
+	}
+	defer conn.Close()
+	for ns := range nsSet {
+		n := utils.NewNS(ns)
+		specs, err := conn.Client.Database(n.Database).ListCollectionSpecifications(nil,
+			bson.D{{Key: "name", Value: n.Collection}})
+		if err != nil {
+			return fmt.Errorf("field whitelist/blacklist timeseries check: list collections [%v] failed: %v", ns, err)
+		}
+		for _, spec := range specs {
+			if spec.Options == nil {
+				continue
+			}
+			if ts, ok := spec.Options.Lookup("timeseries").DocumentOK(); ok && len(ts) > 0 {
+				return fmt.Errorf("field whitelist/blacklist is not supported on time-series collection [%s]; "+
+					"the required timeField/metaField cannot be projected out", ns)
+			}
+		}
+	}
+	return nil
 }
 
 func checkConnection() error {
@@ -750,7 +954,15 @@ func checkConflict() error {
 		filter.InitNs(conf.Options.FilterPassSpecialDb)
 	}
 	// field-level whitelist (parse + validate against filter.namespace.white)
-	if err := parseFieldWhitelists(); err != nil {
+	if err := parseFieldLists(); err != nil {
+		return err
+	}
+	// reject excluding a source shard key (breaks incremental targeting / orphan check)
+	if err := checkFieldListsShardKey(); err != nil {
+		return err
+	}
+	// reject field-level projection on time-series collections (timeField required)
+	if err := checkFieldListsTimeseries(); err != nil {
 		return err
 	}
 	// special variable
