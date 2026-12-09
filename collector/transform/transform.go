@@ -11,32 +11,42 @@ import (
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
 
+type namespaceRule struct {
+	from *regexp.Regexp
+	to   string
+}
+
 type NamespaceTransform struct {
-	ruleList [][2]string
+	ruleList []namespaceRule
 }
 
 func (transform *NamespaceTransform) Transform(namespace string) string {
 	for _, rulePair := range transform.ruleList {
-		re := regexp.MustCompile(rulePair[0])
-		params := re.FindStringSubmatch(namespace)
+		params := rulePair.from.FindStringSubmatch(namespace)
 		if len(params) > 0 {
-			return rulePair[1] + params[1]
+			return rulePair.to + params[1]
 		}
 	}
 	return namespace
 }
 
 func NewNamespaceTransform(transRule []string) *NamespaceTransform {
-	ruleList := make([][2]string, 0)
+	ruleList := make([]namespaceRule, 0)
 	for _, rule := range transRule {
 		rulePair := strings.SplitN(rule, ":", 2)
 		if len(rulePair) != 2 ||
 			len(strings.SplitN(rulePair[0], ".", 2)) != len(strings.SplitN(rulePair[1], ".", 2)) {
 			l.Logger.Panicf("transform rule %v is illegal", rule)
 		}
-		fromRule := strings.Replace(rulePair[0], ".", "\\.", -1)
+		// the source namespace is a literal name: quote every regexp
+		// metacharacter, and compile once here so an invalid rule fails at startup
+		fromRule := regexp.QuoteMeta(rulePair[0])
 		fromPattern := fmt.Sprintf("^%s$|^%s(\\..*)$", fromRule, fromRule)
-		ruleList = append(ruleList, [2]string{fromPattern, rulePair[1]})
+		re, err := regexp.Compile(fromPattern)
+		if err != nil {
+			l.Logger.Panicf("transform rule %v is illegal: %v", rule, err)
+		}
+		ruleList = append(ruleList, namespaceRule{from: re, to: rulePair[1]})
 	}
 	return &NamespaceTransform{ruleList: ruleList}
 }
