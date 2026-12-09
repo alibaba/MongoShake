@@ -58,7 +58,8 @@ def __get_json(host, port, spec):
         try:
             resp = urllib_request.urlopen("http://%s:%s/%s" % (host, port, spec),
                                           timeout=HTTP_TIMEOUT).read()
-            return json.loads(resp)
+            # decode explicitly: json.loads only accepts bytes from Python 3.6
+            return json.loads(resp.decode("utf-8"))
         except KeyboardInterrupt:
             exit(0)
         except Exception as err:
