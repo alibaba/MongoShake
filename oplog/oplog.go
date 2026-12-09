@@ -66,6 +66,7 @@ type PartialLog struct {
 	UniqueIndexesUpdates bson.M // generate by CollisionMatrix
 	RawSize              int    // generate by Decorator
 	SourceId             int    // generate by Validator
+	FieldFiltered        bool   // set by FieldFilter when it rewrites Object; the cached Raw must be re-encoded
 }
 
 func LogEntryEncode(logs []*GenericOplog) [][]byte {
