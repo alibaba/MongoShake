@@ -9,7 +9,6 @@ import (
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -385,6 +384,16 @@ func DiffUpdateOplogToNormal(updateObj bson.D) (interface{}, error) {
 }
 
 func ConvertV2Oplog(prefixField string, obj bson.D) (interface{}, error) {
+	result, err := v2Modifiers(prefixField, obj)
+	if err == errArrayTruncation {
+		// A pipeline replaces the entire modifier document. Rebuild it from
+		// the root so changes before and after the truncation are included.
+		return v2UpdatePipeline(prefixField, obj)
+	}
+	return result, err
+}
+
+func v2Modifiers(prefixField string, obj bson.D) (bson.D, error) {
 	var result bson.D
 
 	for _, ele := range obj {
@@ -407,19 +416,15 @@ func ConvertV2Oplog(prefixField string, obj bson.D) (interface{}, error) {
 				tmpPrefixField = prefixField + "." + ele.Key[1:]
 			}
 
-			nestObj, err := ConvertV2Oplog(tmpPrefixField, ele.Value.(bson.D))
+			child, ok := ele.Value.(bson.D)
+			if !ok {
+				return nil, fmt.Errorf("expected document for subdiff %q, got %T", ele.Key, ele.Value)
+			}
+			changes, err := v2Modifiers(tmpPrefixField, child)
 			if err != nil {
-				return obj, fmt.Errorf("parse ele[%v] failed, updateObj:[%v]", ele, obj)
+				return nil, err
 			}
-			if _, ok := nestObj.(mongo.Pipeline); ok {
-				return nestObj, nil
-			} else if _, ok := nestObj.(bson.D); ok {
-				for _, nestObjEle := range nestObj.(bson.D) {
-					result = append(result, nestObjEle)
-				}
-			} else {
-				return obj, fmt.Errorf("unknown nest type ele[%v] updateObj:[%v] nestObj[%v]", ele, obj, nestObj)
-			}
+			result = append(result, changes...)
 
 		} else if len(ele.Key) > 1 && ele.Key[0] == 'u' {
 			result = append(result, primitive.E{
@@ -433,18 +438,7 @@ func ConvertV2Oplog(prefixField string, obj bson.D) (interface{}, error) {
 			})
 
 		} else if ele.Key == "l" {
-			if len(result) != 0 {
-				return obj, fmt.Errorf("len should be 0, Key[%v] updateObj:[%v], result:[%v]",
-					ele, obj, result)
-			}
-
-			return mongo.Pipeline{
-				{{"$set", bson.D{
-					{prefixField, bson.D{
-						{"$slice", []interface{}{"$" + prefixField, ele.Value}},
-					}},
-				}}},
-			}, nil
+			return nil, errArrayTruncation
 
 		} else if ele.Key == "a" && ele.Value == true {
 			continue
