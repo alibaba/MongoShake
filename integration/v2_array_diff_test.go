@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 // Use explicit diffs so the server cannot turn the test into a whole-array
@@ -21,6 +22,9 @@ func TestV2ArrayDiffReplay(t *testing.T) {
 	defer cancel()
 	defer client.Disconnect(ctx)
 	coll := client.Database("arraydiff").Collection(primitive.NewObjectID().Hex())
+	// A collection's collation must not affect which BSON keys are removed.
+	require.NoError(t, coll.Database().CreateCollection(ctx, coll.Name(),
+		options.CreateCollection().SetCollation(&options.Collation{Locale: "en", Strength: 1})))
 	defer coll.Drop(ctx)
 
 	for _, tc := range []struct{ name, before, diff, after string }{
@@ -41,6 +45,12 @@ func TestV2ArrayDiffReplay(t *testing.T) {
 			`{"_id":3,"a":[{"keep":1,"old":0,"n":[1,2,3]},4,5],"b":[1,2]}`,
 			`{"sa":{"a":true,"l":2,"s0":{"d":{"old":false},"sn":{"a":true,"l":2,"u1":9}}},"sb":{"a":true,"l":0}}`,
 			`{"_id":3,"a":[{"keep":1,"n":[1,9]},4],"b":[]}`,
+		},
+		{
+			"case-sensitive field names under case-insensitive collation",
+			`{"_id":4,"obj":{"Foo":1,"foo":2,"fo":3,"fooBar":4,"x+y":5,"xxy":6},"a":[1,2]}`,
+			`{"sobj":{"d":{"foo":false,"x+y":false}},"sa":{"a":true,"l":1}}`,
+			`{"_id":4,"obj":{"Foo":1,"fo":3,"fooBar":4,"xxy":6},"a":[1]}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

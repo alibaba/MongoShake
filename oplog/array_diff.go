@@ -89,9 +89,15 @@ func v2Subdiff(input string, diff bson.D) (interface{}, error) {
 		for i, field := range deleted {
 			keys[i] = field.Key
 		}
+		// $in inherits the collection collation, but BSON field names must
+		// match byte for byte. NUL cannot occur in a key, so delimit both
+		// sides to avoid treating a partial name as a match.
+		deletedKeys := "\x00" + strings.Join(keys, "\x00") + "\x00"
+		key := aggExpr("$concat", bson.A{"\x00", "$$this.k", "\x00"})
+		offset := aggExpr("$indexOfBytes", bson.A{deletedKeys, key})
 		base = aggExpr("$arrayToObject", aggExpr("$filter", bson.D{
 			{Key: "input", Value: aggExpr("$objectToArray", input)},
-			{Key: "cond", Value: aggExpr("$not", bson.A{aggExpr("$in", bson.A{"$$this.k", aggExpr("$literal", keys)})})},
+			{Key: "cond", Value: aggExpr("$eq", bson.A{offset, -1})},
 		}))
 	}
 	return aggExpr("$mergeObjects", bson.A{base, fields}), nil
