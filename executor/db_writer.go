@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	nimo "github.com/gugemichael/nimo4go"
@@ -437,6 +438,16 @@ func IgnoreError(err error, op string, isFullSyncStage bool) bool {
 	}
 
 	return false
+}
+
+// A batch can cross the full/incremental boundary. Allow an already newer
+// target shape only for the individual updates in a known, finite overlap.
+func updateForReplay(log *oplog.PartialLog, fullFinishTs int64) (interface{}, error) {
+	ts := utils.TimeStampToInt64(log.Timestamp)
+	if ts > 0 && ts <= fullFinishTs && fullFinishTs != math.MaxInt64 {
+		return log.UpdateValueForOverlap()
+	}
+	return log.UpdateValue()
 }
 
 func parseLastTimestamp(oplogs []*OplogRecord) int64 {

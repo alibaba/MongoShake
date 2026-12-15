@@ -11,23 +11,30 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 )
 
-var errArrayTruncation = errors.New("array truncation requires an update pipeline")
+var errV2NeedsPipeline = errors.New("v2 diff requires an update pipeline")
+
+type v2Converter struct {
+	overlap bool
+}
 
 func aggExpr(key string, value interface{}) bson.D {
 	return bson.D{{Key: key, Value: value}}
 }
 
-// A single $set stage evaluates every field against the same pre-update document.
-func v2UpdatePipeline(prefix string, diff bson.D) (mongo.Pipeline, error) {
+// A single stage evaluates every field against the same pre-update document.
+func (c v2Converter) updatePipeline(prefix string, diff bson.D) (mongo.Pipeline, error) {
 	var fields bson.D
 	if prefix == "" {
 		var err error
-		fields, err = v2ObjectChanges("$", diff)
+		fields, err = c.objectChanges("$$ROOT", diff)
 		if err != nil {
 			return nil, err
 		}
+		if needsLiteralKeys(fields) {
+			return mongo.Pipeline{aggExpr("$replaceWith", v2MergeObject("$$ROOT", diff, fields))}, nil
+		}
 	} else {
-		value, err := v2Subdiff("$"+prefix, diff)
+		value, err := c.subdiff("$"+prefix, diff)
 		if err != nil {
 			return nil, err
 		}
@@ -36,8 +43,21 @@ func v2UpdatePipeline(prefix string, diff bson.D) (mongo.Pipeline, error) {
 	return mongo.Pipeline{aggExpr("$set", fields)}, nil
 }
 
+func needsLiteralKey(key string) bool {
+	return key == "" || strings.HasPrefix(key, "$") || strings.Contains(key, ".")
+}
+
+func needsLiteralKeys(fields bson.D) bool {
+	for _, field := range fields {
+		if needsLiteralKey(field.Key) {
+			return true
+		}
+	}
+	return false
+}
+
 // A modifier value is data, even if it starts with '$' or looks like an expression.
-func v2ObjectChanges(prefix string, diff bson.D) (bson.D, error) {
+func (c v2Converter) objectChanges(input string, diff bson.D) (bson.D, error) {
 	var fields bson.D
 	for _, section := range diff {
 		doc, ok := section.Value.(bson.D)
@@ -55,32 +75,63 @@ func v2ObjectChanges(prefix string, diff bson.D) (bson.D, error) {
 			}
 		default:
 			name, ok := strings.CutPrefix(section.Key, "s")
-			if !ok || name == "" {
+			if !ok {
 				return nil, fmt.Errorf("unsupported document diff %q", section.Key)
 			}
-			value, err := v2Subdiff(prefix+name, doc)
+			value, err := c.fieldDiff(input, name, doc)
 			if err != nil {
 				return nil, err
 			}
 			fields = append(fields, bson.E{Key: name, Value: value})
 		}
 	}
-	for _, field := range fields {
-		if field.Key == "" || strings.HasPrefix(field.Key, "$") || strings.Contains(field.Key, ".") {
-			return nil, fmt.Errorf("cannot address field %q in array update pipeline", field.Key)
-		}
-	}
 	return fields, nil
 }
 
-func v2Subdiff(input string, diff bson.D) (interface{}, error) {
-	if GetKey(diff, "a") == true {
-		return v2ArrayExpression(input, diff)
+// The suffix of a document's s<key> is one BSON key, even when it contains
+// dots. Bind its value once so child expressions never reinterpret the key.
+func (c v2Converter) fieldDiff(input, key string, diff bson.D) (interface{}, error) {
+	if !needsLiteralKey(key) {
+		if input == "$$ROOT" {
+			return c.subdiff("$"+key, diff)
+		}
+		return c.subdiff(input+"."+key, diff)
 	}
-	fields, err := v2ObjectChanges(input+".", diff)
+	value, err := c.subdiff("$$child", diff)
 	if err != nil {
 		return nil, err
 	}
+	child := aggExpr("$getField", bson.D{
+		{Key: "field", Value: aggExpr("$literal", key)},
+		{Key: "input", Value: input},
+	})
+	return aggExpr("$let", bson.D{
+		{Key: "vars", Value: aggExpr("child", child)},
+		{Key: "in", Value: value},
+	}), nil
+}
+
+func (c v2Converter) subdiff(input string, diff bson.D) (interface{}, error) {
+	if GetKey(diff, "a") == true {
+		return c.arrayExpression(input, diff)
+	}
+	fields, err := c.objectChanges(input, diff)
+	if err != nil {
+		return nil, err
+	}
+	merged := v2MergeObject(input, diff, fields)
+	if !c.overlap {
+		return merged, nil
+	}
+	// The full scan may already have copied a later scalar at this path.
+	// Keep just that value. Skipping the whole update would also discard
+	// the truncation and any changes to siblings. Preserve the normal
+	// $mergeObjects behavior for absent or null inputs.
+	canMerge := aggExpr("$in", bson.A{aggExpr("$type", input), bson.A{"object", "missing", "null"}})
+	return aggExpr("$cond", bson.A{canMerge, merged, input}), nil
+}
+
+func v2MergeObject(input string, diff, fields bson.D) bson.D {
 	// $$REMOVE omits the field from the patch. Remove the old key from the
 	// merge base too, including when this document is an array element.
 	var base interface{} = input
@@ -100,12 +151,27 @@ func v2Subdiff(input string, diff bson.D) (interface{}, error) {
 			{Key: "cond", Value: aggExpr("$eq", bson.A{offset, -1})},
 		}))
 	}
-	return aggExpr("$mergeObjects", bson.A{base, fields}), nil
+	// Construct an object from literal key/value pairs in diff order. This
+	// avoids interpreting keys as paths or nesting one $setField per key.
+	if needsLiteralKeys(fields) {
+		pairs := make(bson.A, 0, len(fields))
+		for _, field := range fields {
+			if field.Value == "$$REMOVE" {
+				continue // already removed from base
+			}
+			pairs = append(pairs, bson.D{
+				{Key: "k", Value: aggExpr("$literal", field.Key)},
+				{Key: "v", Value: field.Value},
+			})
+		}
+		fields = aggExpr("$arrayToObject", bson.A{pairs})
+	}
+	return aggExpr("$mergeObjects", bson.A{base, fields})
 }
 
 // Pipeline field paths do not address numeric array indexes. Splice untouched
 // runs and replacements in oplog index order, stopping at the new length.
-func v2ArrayExpression(input string, diff bson.D) (interface{}, error) {
+func (c v2Converter) arrayExpression(input string, diff bson.D) (interface{}, error) {
 	end := math.MaxInt32
 	var length interface{}
 	var parts bson.A
@@ -148,7 +214,7 @@ func v2ArrayExpression(input string, diff bson.D) (interface{}, error) {
 			if !ok {
 				return nil, fmt.Errorf("expected document for array subdiff %q", change.Key)
 			}
-			update, err := v2Subdiff("$$item", child)
+			update, err := c.subdiff("$$item", child)
 			if err != nil {
 				return nil, err
 			}

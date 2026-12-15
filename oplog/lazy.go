@@ -238,6 +238,16 @@ func (log *ParsedLog) ObjectHasPrefix(prefix string) bool {
 // replacement documents. V2 diffs require the existing conversion at execution
 // time; its decoded input is temporary and is not retained in queued logs.
 func (log *ParsedLog) UpdateValue() (interface{}, error) {
+	return log.updateValue(v2Converter{})
+}
+
+// UpdateValueForOverlap is for records already covered by a full scan. A
+// later value copied by the scan may no longer be an object (see subdiff).
+func (log *ParsedLog) UpdateValueForOverlap() (interface{}, error) {
+	return log.updateValue(v2Converter{overlap: true})
+}
+
+func (log *ParsedLog) updateValue(c v2Converter) (interface{}, error) {
 	if version, ok := log.ObjectKey("$v").(int32); ok && version == 2 {
 		object := log.Object
 		if object == nil && log.objectRaw != nil {
@@ -245,7 +255,7 @@ func (log *ParsedLog) UpdateValue() (interface{}, error) {
 				return nil, err
 			}
 		}
-		return DiffUpdateOplogToNormal(object)
+		return c.convertUpdate(object)
 	}
 	if raw, ok := log.ObjectValue().(bson.Raw); ok {
 		if _, err := raw.LookupErr("$v"); err != nil {

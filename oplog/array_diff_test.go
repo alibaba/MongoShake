@@ -34,6 +34,14 @@ func TestV2ArrayTruncationPreservesChanges(t *testing.T) {
 			`{"scontainer":{"u":{"name":"$literal"},"svalues":{"a":true,"l":2}}}`,
 			`{"container":{"$mergeObjects":["$container",{"name":{"$literal":"$literal"},"values":{"$slice":["$container.values",2]}}]}}`,
 		},
+		{
+			"nested literal keys with an ordinary top-level array",
+			`{"sobj":{"u":{"x.y":1,"$tag":"$a"}},"sa":{"a":true,"l":1}}`,
+			`{"obj":{"$mergeObjects":["$obj",{"$arrayToObject":[[
+				{"k":{"$literal":"x.y"},"v":{"$literal":1}},
+				{"k":{"$literal":"$tag"},"v":{"$literal":"$a"}}
+			]]}]},"a":{"$slice":["$a",1]}}`,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -57,6 +65,69 @@ func TestV2ArrayTruncationPreservesChanges(t *testing.T) {
 				require.Equal(t, bson.Raw(expected).String(), bson.Raw(got).String())
 			}
 		})
+	}
+}
+
+func TestV2LiteralKeysWithoutTruncation(t *testing.T) {
+	// One special key per diff so another field cannot trigger the fallback.
+	for _, tc := range []struct{ name, diff string }{
+		{"insert", `{"i":{"x.y":1}}`},
+		{"update", `{"u":{"$tag":1}}`},
+		{"delete", `{"d":{"x.y":false}}`},
+		{"empty key", `{"u":{"":1}}`},
+		{"dotted parent", `{"sx.y":{"u":{"k":1}}}`},
+		{"dollar parent", `{"s$tag":{"u":{"k":1}}}`},
+		{"empty parent", `{"s":{"u":{"k":1}}}`},
+		{"nested key", `{"sobj":{"d":{"$tag":false}}}`},
+		{"array element", `{"sa":{"a":true,"s0":{"u":{"x.y":1}}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var diff bson.D
+			require.NoError(t, bson.UnmarshalExtJSON([]byte(tc.diff), false, &diff))
+			object := bson.D{{Key: "$v", Value: int32(2)}, {Key: "diff", Value: diff}}
+			lazy, err := ParseRaw(lazyFixture(t, "u", object, bson.D{{Key: "_id", Value: 1}}))
+			require.NoError(t, err)
+			for _, log := range []*ParsedLog{{Object: object}, &lazy.ParsedLog} {
+				strict, err := log.UpdateValue()
+				require.NoError(t, err)
+				require.IsType(t, mongo.Pipeline{}, strict)
+				overlap, err := log.UpdateValueForOverlap()
+				require.NoError(t, err)
+				require.IsType(t, mongo.Pipeline{}, overlap)
+			}
+		})
+	}
+}
+
+func TestV2OrdinaryKeysUseModifiers(t *testing.T) {
+	// Path separators introduced by traversal and keys inside replacement
+	// values do not require a pipeline.
+	var diff, want bson.D
+	require.NoError(t, bson.UnmarshalExtJSON([]byte(
+		`{"sobj":{"u":{"name":"$tag","price$":{"x.y":"$$NOW"}}}}`), false, &diff))
+	require.NoError(t, bson.UnmarshalExtJSON([]byte(
+		`{"$set":{"obj.name":"$tag","obj.price$":{"x.y":"$$NOW"}}}`), false, &want))
+	update, err := ConvertV2Oplog("", diff)
+	require.NoError(t, err)
+	require.Equal(t, want, update)
+}
+
+func TestV2ArrayTruncationOverlapIsPerReplay(t *testing.T) {
+	var object bson.D
+	require.NoError(t, bson.UnmarshalExtJSON([]byte(`{"$v":2,"diff":{"sa":{"a":true,"l":5},"sobj":{"u":{"k":1}}}}`), false, &object))
+	lazy, err := ParseRaw(lazyFixture(t, "u", object, bson.D{{Key: "_id", Value: 1}}))
+	require.NoError(t, err)
+	for _, log := range []*ParsedLog{{Object: object}, &lazy.ParsedLog} {
+		overlap, err := log.UpdateValueForOverlap()
+		require.NoError(t, err)
+		strict, err := log.UpdateValue()
+		require.NoError(t, err)
+		guarded := GetKey(overlap.(mongo.Pipeline)[0], "$set").(bson.D)
+		normal := GetKey(strict.(mongo.Pipeline)[0], "$set").(bson.D)
+		require.Equal(t, GetKey(normal, "a"), GetKey(guarded, "a"))
+		cond := GetKey(GetKey(guarded, "obj").(bson.D), "$cond").(bson.A)
+		require.Equal(t, GetKey(normal, "obj"), cond[1])
+		require.Equal(t, "$obj", cond[2])
 	}
 }
 

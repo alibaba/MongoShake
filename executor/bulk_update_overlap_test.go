@@ -119,3 +119,30 @@ func TestBulkUpdateOverlapWindow(t *testing.T) {
 		})
 	}
 }
+
+// The guarded expression handles the known overlap before the write. A
+// remaining server error still fails the batch, including the same code.
+func TestV2ArrayOverlapPropagatesWriteErrors(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	for _, mode := range []string{"bulk", "single"} {
+		mt.Run(mode, func(mt *mtest.T) {
+			var update bson.D
+			require.NoError(mt, bson.UnmarshalExtJSON([]byte(`{"$v":2,"diff":{"sa":{"a":true,"l":5},"sobj":{"u":{"k":1}}}}`), false, &update))
+			record := &OplogRecord{original: &PartialLogWithCallback{partialLog: &oplog.PartialLog{
+				ParsedLog: oplog.ParsedLog{
+					Operation: "u", Namespace: "target.coll", Timestamp: overlapInWindowTs(),
+					Query: bson.D{{Key: "_id", Value: 1}}, Object: update,
+				},
+			}}}
+			mt.AddMockResponses(mtest.CreateWriteErrorsResponse(mtest.WriteError{
+				Code: 40400, Message: "$mergeObjects requires object inputs, but input 0 is of type int",
+			}))
+			writer := NewDbWriter(&utils.MongoCommunityConn{Client: mt.Client}, bson.E{}, mode == "bulk", utils.TimeStampToInt64(overlapWindowTs))
+			err := writer.doUpdate("target", "coll", bson.E{}, []*OplogRecord{record}, true)
+			var serverErr mongo.ServerError
+			require.ErrorAs(mt, err, &serverErr)
+			require.True(mt, serverErr.HasErrorCode(40400))
+			require.Len(mt, mt.GetAllStartedEvents(), 1)
+		})
+	}
+}

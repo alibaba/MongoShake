@@ -695,3 +695,104 @@ func TestBulkWriterDupUpdateConflictDumpOnlyFailedDocs(t *testing.T) {
 	require.NoError(t, conflictColl.FindOne(ctx, bson.M{}).Decode(&conflictDoc))
 	assert.EqualValues(t, 1, conflictDoc["_id"])
 }
+
+// An older truncate + obj.k update would merge into a scalar when the full
+// scan has already copied the later obj=0. The prefix replays an older long
+// array, so skipping the entire conflicting update would strand that array.
+func TestV2ArrayOverlapWindow(t *testing.T) {
+	_ = utils.InitialLogger("", "", "debug", true, 1)
+	conn, err := utils.NewMongoCommunityConn(testMongoAddress, "primary", true,
+		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
+	require.NoError(t, err)
+	defer conn.Close()
+
+	version, err := utils.GetDBVersion(conn)
+	require.NoError(t, err)
+	if ok, _ := utils.GetAndCompareVersion(conn, "4.2", version); !ok {
+		t.Skipf("pipeline updates require MongoDB 4.2+, found %s", version)
+	}
+	coll := conn.Client.Database(testDb).Collection(primitive.NewObjectID().Hex())
+	ctx := context.Background()
+	defer coll.Drop(ctx)
+
+	record := func(increment uint32, object string) *OplogRecord {
+		var update bson.D
+		require.NoError(t, bson.UnmarshalExtJSON([]byte(object), false, &update))
+		return &OplogRecord{original: &PartialLogWithCallback{partialLog: &oplog.PartialLog{
+			ParsedLog: oplog.ParsedLog{
+				Operation: "u", Namespace: testDb + "." + coll.Name(),
+				Timestamp: primitive.Timestamp{T: 100, I: increment},
+				Query:     bson.D{{Key: "_id", Value: 1}}, Object: update,
+			},
+		}}}
+	}
+	const update = `{"$v":2,"diff":{"sa":{"a":true,"l":5},"sobj":{"u":{"k":1}}}}`
+	finish := utils.TimeStampToInt64(primitive.Timestamp{T: 100, I: 2})
+	for _, tc := range []struct {
+		name   string
+		writer BasicWriter
+		upsert bool
+		inside bool
+	}{
+		{"bulk at boundary", &BulkWriter{conn: conn, fullFinishTs: finish}, true, true},
+		{"bulk without upsert", &BulkWriter{conn: conn, fullFinishTs: finish}, false, true},
+		{"bulk outside", &BulkWriter{conn: conn, fullFinishTs: finish - 1}, true, false},
+		{"bulk no window", &BulkWriter{conn: conn}, true, false},
+		{"bulk no finite bound", &BulkWriter{conn: conn, fullFinishTs: math.MaxInt64}, true, false},
+		{"single at boundary", &SingleWriter{conn: conn, fullFinishTs: finish}, true, true},
+		{"single outside", &SingleWriter{conn: conn, fullFinishTs: finish - 1}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var seed bson.D
+			require.NoError(t, bson.UnmarshalExtJSON([]byte(`{"_id":1,"a":[1,2,3,4,5],"obj":0}`), false, &seed))
+			_, err := coll.InsertOne(ctx, seed)
+			require.NoError(t, err)
+			defer coll.DeleteOne(ctx, bson.M{"_id": 1})
+			records := []*OplogRecord{
+				record(1, `{"$inc":{"prefix":1},"$set":{"a":[1,2,3,4,5,6,7]}}`),
+				record(2, update),
+				record(3, `{"$v":2,"diff":{"u":{"obj":0,"tail":true}}}`),
+			}
+			err = tc.writer.doUpdate(testDb, coll.Name(), bson.E{}, records, tc.upsert)
+			want := append(seed, bson.E{Key: "prefix", Value: int32(1)})
+			if tc.inside {
+				assert.NoError(t, err)
+				want = append(want, bson.E{Key: "tail", Value: true})
+			} else {
+				var serverErr mongo.ServerError
+				require.ErrorAs(t, err, &serverErr)
+				require.True(t, serverErr.HasErrorCode(40400), "%v", err)
+				want[1].Value = append(want[1].Value.(bson.A), int32(6), int32(7))
+			}
+			var got bson.D
+			require.NoError(t, coll.FindOne(ctx, bson.M{"_id": 1}).Decode(&got))
+			require.Equal(t, want, got)
+		})
+	}
+	t.Run("command retains newer scalar", func(t *testing.T) {
+		// CommandWriter is unordered. Exercise one update and inspect the
+		// scalar immediately, before the later overwrite can hide a mistake.
+		var seed, want, got bson.D
+		require.NoError(t, bson.UnmarshalExtJSON([]byte(`{"_id":1,"a":[1,2,3,4,5,6],"obj":0}`), false, &seed))
+		require.NoError(t, bson.UnmarshalExtJSON([]byte(`{"_id":1,"a":[1,2,3,4,5],"obj":0}`), false, &want))
+		_, err := coll.InsertOne(ctx, seed)
+		require.NoError(t, err)
+		defer coll.DeleteOne(ctx, bson.M{"_id": 1})
+		writer := &CommandWriter{conn: conn, fullFinishTs: finish}
+		require.NoError(t, writer.doUpdate(testDb, coll.Name(), bson.E{}, []*OplogRecord{record(2, update)}, true))
+		require.NoError(t, coll.FindOne(ctx, bson.M{"_id": 1}).Decode(&got))
+		require.Equal(t, want, got)
+	})
+	t.Run("unrelated slice error", func(t *testing.T) {
+		seed := bson.D{{Key: "_id", Value: int32(1)}, {Key: "a", Value: int32(0)}}
+		_, err := coll.InsertOne(ctx, seed)
+		require.NoError(t, err)
+		defer coll.DeleteOne(ctx, bson.M{"_id": 1})
+		writer := &BulkWriter{conn: conn, fullFinishTs: finish}
+		err = writer.doUpdate(testDb, coll.Name(), bson.E{}, []*OplogRecord{record(2, update)}, true)
+		require.ErrorContains(t, err, "$slice")
+		var got bson.D
+		require.NoError(t, coll.FindOne(ctx, bson.M{"_id": 1}).Decode(&got))
+		require.Equal(t, seed, got)
+	})
+}

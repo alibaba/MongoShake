@@ -273,7 +273,7 @@ func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, 
 
 	var updates []bson.D
 	for _, log := range oplogs {
-		newObject, transErr := log.original.partialLog.UpdateValue()
+		newObject, transErr := updateForReplay(log.original.partialLog, cw.fullFinishTs)
 		if transErr != nil {
 			if strings.HasPrefix(collection, utils.VarSystemBucketsPrefix) {
 				// transErr embeds the raw column-store binary diff, so it is left out of the log.

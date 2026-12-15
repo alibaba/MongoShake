@@ -332,7 +332,7 @@ func (sw *SingleWriter) doUpdate(database, collection string, metadata bson.E, o
 		l.Logger.Debugf("single_writer: org_doc %v", log.original.partialLog)
 		if log.original.partialLog.ObjectHasPrefix("$") {
 			var oplogErr error
-			if update, oplogErr = log.original.partialLog.UpdateValue(); oplogErr != nil {
+			if update, oplogErr = updateForReplay(log.original.partialLog, sw.fullFinishTs); oplogErr != nil {
 				// Column-store diffs in time-series buckets need the original applyOps.
 				if strings.HasPrefix(collection, utils.VarSystemBucketsPrefix) {
 					// oplogErr embeds the raw column-store binary diff, so it is left out of the log.

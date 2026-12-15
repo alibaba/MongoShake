@@ -363,7 +363,10 @@ Example 1:
 }
 */
 func DiffUpdateOplogToNormal(updateObj bson.D) (interface{}, error) {
+	return v2Converter{}.convertUpdate(updateObj)
+}
 
+func (c v2Converter) convertUpdate(updateObj bson.D) (interface{}, error) {
 	diffObj := GetKey(updateObj, "diff")
 	if diffObj == nil {
 		return updateObj, fmt.Errorf("don't have diff field updateObj:[%v]", updateObj)
@@ -374,7 +377,7 @@ func DiffUpdateOplogToNormal(updateObj bson.D) (interface{}, error) {
 		return updateObj, fmt.Errorf("diff field is not bson.D updateObj:[%v]", updateObj)
 	}
 
-	result, err := ConvertV2Oplog("", bsonDiffObj)
+	result, err := c.convertDiff("", bsonDiffObj)
 	if err != nil {
 		return updateObj, fmt.Errorf("parse diffOplog failed updateObj:[%v] err[%v]", updateObj, err)
 	}
@@ -384,11 +387,15 @@ func DiffUpdateOplogToNormal(updateObj bson.D) (interface{}, error) {
 }
 
 func ConvertV2Oplog(prefixField string, obj bson.D) (interface{}, error) {
+	return v2Converter{}.convertDiff(prefixField, obj)
+}
+
+func (c v2Converter) convertDiff(prefixField string, obj bson.D) (interface{}, error) {
 	result, err := v2Modifiers(prefixField, obj)
-	if err == errArrayTruncation {
-		// A pipeline replaces the entire modifier document. Rebuild it from
-		// the root so changes before and after the truncation are included.
-		return v2UpdatePipeline(prefixField, obj)
+	if err == errV2NeedsPipeline {
+		// Rebuild from the root so a truncation or literal key in one
+		// subdiff cannot discard changes to its siblings.
+		return c.updatePipeline(prefixField, obj)
 	}
 	return result, err
 }
@@ -397,30 +404,33 @@ func v2Modifiers(prefixField string, obj bson.D) (bson.D, error) {
 	var result bson.D
 
 	for _, ele := range obj {
-		if ele.Key == "d" {
+		if ele.Key == "d" || ele.Key == "i" || ele.Key == "u" {
+			// Check BSON keys before building paths. A literal "x.y" and
+			// the key "y" under "x" would otherwise both become "x.y".
+			if fields, ok := ele.Value.(bson.D); ok && needsLiteralKeys(fields) {
+				return nil, errV2NeedsPipeline
+			}
+			op := "$set"
+			if ele.Key == "d" {
+				op = "$unset"
+			}
 			result = append(result, primitive.E{
-				Key:   "$unset",
+				Key:   op,
 				Value: combinePrefixField(prefixField, ele.Value)})
 
-		} else if ele.Key == "i" || ele.Key == "u" {
-			result = append(result, primitive.E{
-				Key:   "$set",
-				Value: combinePrefixField(prefixField, ele.Value)})
-
-		} else if len(ele.Key) > 1 && ele.Key[0] == 's' {
-			// s means subgroup field(array or nest)
-			tmpPrefixField := ""
-			if len(prefixField) == 0 {
-				tmpPrefixField = ele.Key[1:]
-			} else {
-				tmpPrefixField = prefixField + "." + ele.Key[1:]
+		} else if name, ok := strings.CutPrefix(ele.Key, "s"); ok {
+			if needsLiteralKey(name) {
+				return nil, errV2NeedsPipeline
+			}
+			if prefixField != "" {
+				name = prefixField + "." + name
 			}
 
 			child, ok := ele.Value.(bson.D)
 			if !ok {
 				return nil, fmt.Errorf("expected document for subdiff %q, got %T", ele.Key, ele.Value)
 			}
-			changes, err := v2Modifiers(tmpPrefixField, child)
+			changes, err := v2Modifiers(name, child)
 			if err != nil {
 				return nil, err
 			}
@@ -438,7 +448,7 @@ func v2Modifiers(prefixField string, obj bson.D) (bson.D, error) {
 			})
 
 		} else if ele.Key == "l" {
-			return nil, errArrayTruncation
+			return nil, errV2NeedsPipeline
 
 		} else if ele.Key == "a" && ele.Value == true {
 			continue

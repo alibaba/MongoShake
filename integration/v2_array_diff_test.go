@@ -52,6 +52,66 @@ func TestV2ArrayDiffReplay(t *testing.T) {
 			`{"sobj":{"d":{"foo":false,"x+y":false}},"sa":{"a":true,"l":1}}`,
 			`{"_id":4,"obj":{"Foo":1,"fo":3,"fooBar":4,"xxy":6},"a":[1]}`,
 		},
+		{
+			"literal dotted and dollar keys coexist with paths",
+			`{"_id":5,"x.y":0,"x":{"y":42},"$tag":0,"tag":99,"a":[0,1,2,3,4,5]}`,
+			`{"u":{"x.y":1,"$tag":"$tag"},"sa":{"a":true,"l":5}}`,
+			`{"_id":5,"x.y":1,"x":{"y":42},"$tag":"$tag","tag":99,"a":[0,1,2,3,4]}`,
+		},
+		{
+			"literal insert and delete preserve unrelated keys",
+			`{"_id":6,"X.Y":1,"x.y":2,"x":{"y":3},"$old":4,"a":[1,2]}`,
+			`{"d":{"x.y":false,"$old":false},"i":{"$new":"$$NOW","p.q":null},"sa":{"a":true,"l":1}}`,
+			`{"_id":6,"X.Y":1,"x":{"y":3},"a":[1],"$new":"$$NOW","p.q":null}`,
+		},
+		{
+			"literal array and nested object keys",
+			`{"_id":7,"a.b":[{"$x":0,"a.b":1,"keep":true},2,3],"a":{"b":[99]},"$obj":{"$items":[4,5],"name":"x"}}`,
+			`{"sa.b":{"a":true,"l":2,"s0":{"d":{"a.b":false},"u":{"$x":5}}},"s$obj":{"s$items":{"a":true,"l":1}}}`,
+			`{"_id":7,"a.b":[{"$x":5,"keep":true},2],"a":{"b":[99]},"$obj":{"$items":[4],"name":"x"}}`,
+		},
+		{
+			"literal and nested updates to the same spelling",
+			`{"_id":8,"x.y":0,"x":{"y":0,"$tag":0,"tag":7},"a":[1,2]}`,
+			`{"u":{"x.y":1},"sx":{"u":{"y":2,"$tag":"$$REMOVE"}},"sa":{"a":true,"l":1}}`,
+			`{"_id":8,"x.y":1,"x":{"y":2,"$tag":"$$REMOVE","tag":7},"a":[1]}`,
+		},
+		{
+			"dotted update without truncation preserves the shadow path",
+			`{"_id":9,"x.y":0,"x":{"y":42}}`,
+			`{"u":{"x.y":1317}}`,
+			`{"_id":9,"x.y":1317,"x":{"y":42}}`,
+		},
+		{
+			"dollar update without truncation",
+			`{"_id":10,"$tag":0,"tag":7}`,
+			`{"u":{"$tag":7819}}`,
+			`{"_id":10,"$tag":7819,"tag":7}`,
+		},
+		{
+			"literal insert without truncation",
+			`{"_id":11,"phase":0,"x":{"y":42}}`,
+			`{"u":{"phase":1},"i":{"x.y":"$$NOW","":null}}`,
+			`{"_id":11,"phase":1,"x":{"y":42},"x.y":"$$NOW","":null}`,
+		},
+		{
+			"literal delete without truncation respects case",
+			`{"_id":12,"X.Y":1,"x.y":2,"x":{"y":3},"$old":4,"old":5}`,
+			`{"d":{"x.y":false,"$old":false}}`,
+			`{"_id":12,"X.Y":1,"x":{"y":3},"old":5}`,
+		},
+		{
+			"literal parents without truncation",
+			`{"_id":13,"x.y":{"k":1},"x":{"y":{"k":2}},"$tag":[3,4],"": {"k":5}}`,
+			`{"sx.y":{"u":{"k":6}},"s$tag":{"a":true,"u1":7},"s":{"u":{"k":8}}}`,
+			`{"_id":13,"x.y":{"k":6},"x":{"y":{"k":2}},"$tag":[3,7],"": {"k":8}}`,
+		},
+		{
+			"literal key in an array element without truncation",
+			`{"_id":14,"phase":0,"a":[{"x.y":0,"x":{"y":42}},7]}`,
+			`{"u":{"phase":1},"sa":{"a":true,"s0":{"u":{"x.y":1}}}}`,
+			`{"_id":14,"phase":1,"a":[{"x.y":1,"x":{"y":42}},7]}`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var before, diff, after bson.D
