@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -319,8 +320,17 @@ func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, 
 
 	l.Logger.Warnf("doUpdate failed: %v", err)
 
-	// error can be ignored
-	if IgnoreError(err, "u", parseLastTimestamp(oplogs) <= cw.fullFinishTs) {
+	// An unordered command can report a subdiff type error alongside a
+	// duplicate key or ignorable path error. HasErrorCode matches any cause.
+	inWindow := parseLastTimestamp(oplogs) <= cw.fullFinishTs
+	if we, ok := err.(mongo.WriteException); ok {
+		for _, failure := range we.WriteErrors {
+			if !IgnoreError(failure, "u", inWindow) && !utils.DuplicateKey(failure) {
+				return err
+			}
+		}
+	}
+	if IgnoreError(err, "u", inWindow) {
 		return nil
 	}
 

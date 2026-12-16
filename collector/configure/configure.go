@@ -95,6 +95,7 @@ type Configuration struct {
 	IncrSyncFetcherBufferSizeThresholdInKB    int      `config:"incr_sync.fetcher.buffer_size_threshold_in_kb"` // add v2.8.6
 	IncrSyncBarrierOrderingEnable             bool     `config:"incr_sync.barrier.ordering_enable"`             // add v2.8.9
 	IncrSyncExecutorUpsert                    bool     `config:"incr_sync.executor.upsert"`
+	IncrSyncExecutorV2OverlapExclusiveTarget  bool     `config:"incr_sync.executor.v2_overlap_exclusive_target"`
 	IncrSyncExecutorInsertOnDupUpdate         bool     `config:"incr_sync.executor.insert_on_dup_update"`
 	IncrSyncExecutorDupKeyStrategy            string   `config:"incr_sync.executor.dup_key_strategy"`             // add v2.8.9
 	IncrSyncExecutorDupKeySkipRules           []string `config:"incr_sync.executor.dup_key_skip_rules"`           // add v2.8.9

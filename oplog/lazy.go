@@ -241,10 +241,10 @@ func (log *ParsedLog) UpdateValue() (interface{}, error) {
 	return log.updateValue(v2Converter{})
 }
 
-// UpdateValueForOverlap is for records already covered by a full scan. A
-// later value copied by the scan may no longer be an object (see subdiff).
-func (log *ParsedLog) UpdateValueForOverlap() (interface{}, error) {
-	return log.updateValue(v2Converter{overlap: true})
+// UpdateValueForOverlap checks subdiff types during a finite full/incremental
+// overlap. Only a caller asserting exclusive ownership may preserve mismatches.
+func (log *ParsedLog) UpdateValueForOverlap(exclusiveTarget bool) (interface{}, error) {
+	return log.updateValue(v2Converter{overlap: true, exclusiveTarget: exclusiveTarget})
 }
 
 func (log *ParsedLog) updateValue(c v2Converter) (interface{}, error) {

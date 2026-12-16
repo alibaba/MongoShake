@@ -391,16 +391,16 @@ func ConvertV2Oplog(prefixField string, obj bson.D) (interface{}, error) {
 }
 
 func (c v2Converter) convertDiff(prefixField string, obj bson.D) (interface{}, error) {
-	result, err := v2Modifiers(prefixField, obj)
+	result, err := c.modifiers(prefixField, obj)
 	if err == errV2NeedsPipeline {
-		// Rebuild from the root so a truncation or literal key in one
+		// Rebuild from the root so switching to a pipeline in one
 		// subdiff cannot discard changes to its siblings.
 		return c.updatePipeline(prefixField, obj)
 	}
 	return result, err
 }
 
-func v2Modifiers(prefixField string, obj bson.D) (bson.D, error) {
+func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
 	var result bson.D
 
 	for _, ele := range obj {
@@ -419,7 +419,9 @@ func v2Modifiers(prefixField string, obj bson.D) (bson.D, error) {
 				Value: combinePrefixField(prefixField, ele.Value)})
 
 		} else if name, ok := strings.CutPrefix(ele.Key, "s"); ok {
-			if needsLiteralKey(name) {
+			// During overlap a dotted modifier could create a numeric key
+			// on an object, or lose sibling changes to an ignored path error.
+			if c.overlap || needsLiteralKey(name) {
 				return nil, errV2NeedsPipeline
 			}
 			if prefixField != "" {
@@ -430,7 +432,7 @@ func v2Modifiers(prefixField string, obj bson.D) (bson.D, error) {
 			if !ok {
 				return nil, fmt.Errorf("expected document for subdiff %q, got %T", ele.Key, ele.Value)
 			}
-			changes, err := v2Modifiers(name, child)
+			changes, err := c.modifiers(name, child)
 			if err != nil {
 				return nil, err
 			}

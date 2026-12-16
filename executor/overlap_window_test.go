@@ -727,7 +727,49 @@ func TestV2ArrayOverlapWindow(t *testing.T) {
 		}}}
 	}
 	const update = `{"$v":2,"diff":{"sa":{"a":true,"l":5},"sobj":{"u":{"k":1}}}}`
+	const truncateBoth = `{"$v":2,"diff":{"sa":{"a":true,"l":5},"sb":{"a":true,"l":5}}}`
 	finish := utils.TimeStampToInt64(primitive.Timestamp{T: 100, I: 2})
+	old := conf.Options.IncrSyncExecutorV2OverlapExclusiveTarget
+	t.Cleanup(func() { conf.Options.IncrSyncExecutorV2OverlapExclusiveTarget = old })
+	conf.Options.IncrSyncExecutorV2OverlapExclusiveTarget = conf.DefaultConfiguration().IncrSyncExecutorV2OverlapExclusiveTarget
+	// An external writer can produce the same scalar as a later snapshot.
+	// No subsequent source write repairs the field in this case.
+	for _, tc := range []struct {
+		name, field, diff string
+		value             interface{}
+		code              int
+	}{
+		{"double truncation", "b", truncateBoth, int32(0), 28724},
+		{"object and truncation", "obj", update, int32(0), 40400},
+		{"array index", "b", `{"$v":2,"diff":{"u":{"phase":1},"sb":{"a":true,"u0":2}}}`, bson.D{{Key: "keep", Value: 42}}, 28724},
+		{"object only", "obj", `{"$v":2,"diff":{"u":{"phase":1},"sobj":{"u":{"k":1}}}}`, int32(0), 40400},
+		{"null array", "b", truncateBoth, nil, 28724},
+		{"null object", "obj", update, nil, 40400},
+	} {
+		t.Run("external/"+tc.name, func(t *testing.T) {
+			var seed, before, got bson.D
+			require.NoError(t, bson.UnmarshalExtJSON([]byte(`{"_id":1,"a":[1,2,3,4,5,6],"b":[1,2,3,4,5,6],"obj":{"k":0},"phase":0}`), false, &seed))
+			_, err := coll.InsertOne(ctx, seed)
+			require.NoError(t, err)
+			filter := bson.M{"_id": 1}
+			defer coll.DeleteOne(ctx, filter)
+			res, err := coll.UpdateOne(ctx, filter, bson.M{"$set": bson.M{tc.field: tc.value}})
+			require.NoError(t, err)
+			require.EqualValues(t, 1, res.ModifiedCount)
+			require.NoError(t, coll.FindOne(ctx, filter).Decode(&before))
+			writer := &BulkWriter{conn: conn, fullFinishTs: finish + 1}
+			err = writer.doUpdate(testDb, coll.Name(), bson.E{}, []*OplogRecord{
+				record(2, tc.diff), record(3, `{"$v":2,"diff":{"u":{"phase":1}}}`),
+			}, true)
+			var serverErr mongo.ServerError
+			require.ErrorAs(t, err, &serverErr)
+			require.True(t, serverErr.HasErrorCode(tc.code), "%v", err)
+			require.NoError(t, coll.FindOne(ctx, filter).Decode(&got))
+			require.Equal(t, before, got)
+		})
+	}
+
+	conf.Options.IncrSyncExecutorV2OverlapExclusiveTarget = true
 	for _, tc := range []struct {
 		name   string
 		writer BasicWriter
@@ -783,12 +825,106 @@ func TestV2ArrayOverlapWindow(t *testing.T) {
 		require.NoError(t, coll.FindOne(ctx, bson.M{"_id": 1}).Decode(&got))
 		require.Equal(t, want, got)
 	})
-	t.Run("unrelated slice error", func(t *testing.T) {
+	for _, tc := range []struct {
+		name, b string
+		bound   int64
+		inside  bool
+	}{
+		{"scalar", "0", finish + 1, true},
+		{"object", `{"keep":42}`, finish + 1, true},
+		{"at boundary", "0", finish, true},
+		{"outside", "0", finish - 1, false},
+		{"no window", "0", 0, false},
+		{"unbounded", "0", math.MaxInt64, false},
+	} {
+		t.Run("double truncation/"+tc.name, func(t *testing.T) {
+			// The scan copied T3. Replay T1 first so a skipped T2 leaves a
+			// long array and a missing T3 leaves phase at zero.
+			var snapshot, before bson.D
+			require.NoError(t, bson.UnmarshalExtJSON([]byte(`{"_id":1,"a":[1,2,3,4,5],"b":`+tc.b+`,"phase":1}`), false, &snapshot))
+			require.NoError(t, bson.UnmarshalExtJSON([]byte(`{"_id":1,"a":[1,2,3,4,5,6,7],"b":`+tc.b+`,"phase":0}`), false, &before))
+			_, err := coll.InsertOne(ctx, snapshot)
+			require.NoError(t, err)
+			defer coll.DeleteOne(ctx, bson.M{"_id": 1})
+			writer := &BulkWriter{conn: conn, fullFinishTs: tc.bound}
+			replay := func(records ...*OplogRecord) error {
+				return writer.doUpdate(testDb, coll.Name(), bson.E{}, records, true)
+			}
+			check := func(want bson.D) {
+				t.Helper()
+				var got bson.D
+				require.NoError(t, coll.FindOne(ctx, bson.M{"_id": 1}).Decode(&got))
+				require.Equal(t, want, got)
+			}
+			require.NoError(t, replay(record(1, `{"$v":2,"diff":{"u":{"a":[1,2,3,4,5,6,7],"phase":0}}}`)))
+			check(before)
+			err = replay(record(2, truncateBoth), record(3, `{"$v":2,"diff":{"u":{"b":`+tc.b+`,"phase":1}}}`))
+			if !tc.inside {
+				var serverErr mongo.ServerError
+				require.ErrorAs(t, err, &serverErr)
+				require.True(t, serverErr.HasErrorCode(28724), "%v", err)
+				check(before)
+				return
+			}
+			require.NoError(t, err)
+			check(snapshot)
+			// T3 rewrites b. Check T2 alone as well to expose any damage it hid.
+			require.NoError(t, replay(record(2, truncateBoth)))
+			check(snapshot)
+		})
+	}
+	for _, tc := range []struct{ name, before, diff, want string }{
+		{
+			"object edit without truncation",
+			`{"_id":1,"obj":0,"phase":0}`,
+			`{"u":{"phase":1},"sobj":{"u":{"k":1}}}`,
+			`{"_id":1,"obj":0,"phase":1}`,
+		},
+		{
+			"missing and null objects",
+			`{"_id":1,"obj":null,"phase":0}`,
+			`{"u":{"phase":1},"sobj":{"u":{"k":1}},"sgone":{"u":{"k":1}}}`,
+			`{"_id":1,"obj":null,"phase":1}`,
+		},
+		{
+			"missing array beside a literal key",
+			`{"_id":1,"a":[1,2,3],"x.y":0}`,
+			`{"u":{"x.y":1},"i":{"new":null},"sa":{"a":true,"l":2},"sb":{"a":true,"l":2}}`,
+			`{"_id":1,"a":[1,2],"x.y":1,"new":null}`,
+		},
+		{
+			"nested replacement and index edit",
+			`{"_id":1,"a":[1,2,3],"rows":[{"b":null},{"b":{"k":1}}]}`,
+			`{"sa":{"a":true,"l":2},"srows":{"a":true,"s0":{"sb":{"a":true,"l":1}},"s1":{"sb":{"a":true,"l":1,"u0":2}}}}`,
+			`{"_id":1,"a":[1,2],"rows":[{"b":null},{"b":{"k":1}}]}`,
+		},
+		{
+			"index edit without truncation",
+			`{"_id":1,"b":{"keep":42},"phase":0}`,
+			`{"u":{"phase":1},"sb":{"a":true,"u0":2}}`,
+			`{"_id":1,"b":{"keep":42},"phase":1}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var seed, want, got bson.D
+			require.NoError(t, bson.UnmarshalExtJSON([]byte(tc.before), false, &seed))
+			require.NoError(t, bson.UnmarshalExtJSON([]byte(tc.want), false, &want))
+			_, err := coll.InsertOne(ctx, seed)
+			require.NoError(t, err)
+			defer coll.DeleteOne(ctx, bson.M{"_id": 1})
+			writer := &BulkWriter{conn: conn, fullFinishTs: finish}
+			op := record(2, `{"$v":2,"diff":`+tc.diff+`}`)
+			require.NoError(t, writer.doUpdate(testDb, coll.Name(), bson.E{}, []*OplogRecord{op}, true))
+			require.NoError(t, coll.FindOne(ctx, bson.M{"_id": 1}).Decode(&got))
+			require.Equal(t, want, got)
+		})
+	}
+	t.Run("slice error outside overlap", func(t *testing.T) {
 		seed := bson.D{{Key: "_id", Value: int32(1)}, {Key: "a", Value: int32(0)}}
 		_, err := coll.InsertOne(ctx, seed)
 		require.NoError(t, err)
 		defer coll.DeleteOne(ctx, bson.M{"_id": 1})
-		writer := &BulkWriter{conn: conn, fullFinishTs: finish}
+		writer := &BulkWriter{conn: conn, fullFinishTs: finish - 1}
 		err = writer.doUpdate(testDb, coll.Name(), bson.E{}, []*OplogRecord{record(2, update)}, true)
 		require.ErrorContains(t, err, "$slice")
 		var got bson.D

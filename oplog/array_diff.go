@@ -14,7 +14,8 @@ import (
 var errV2NeedsPipeline = errors.New("v2 diff requires an update pipeline")
 
 type v2Converter struct {
-	overlap bool
+	overlap         bool
+	exclusiveTarget bool
 }
 
 func aggExpr(key string, value interface{}) bson.D {
@@ -31,7 +32,7 @@ func (c v2Converter) updatePipeline(prefix string, diff bson.D) (mongo.Pipeline,
 			return nil, err
 		}
 		if needsLiteralKeys(fields) {
-			return mongo.Pipeline{aggExpr("$replaceWith", v2MergeObject("$$ROOT", diff, fields))}, nil
+			return mongo.Pipeline{aggExpr("$replaceWith", c.mergeObject("$$ROOT", diff, fields))}, nil
 		}
 	} else {
 		value, err := c.subdiff("$"+prefix, diff)
@@ -112,26 +113,48 @@ func (c v2Converter) fieldDiff(input, key string, diff bson.D) (interface{}, err
 }
 
 func (c v2Converter) subdiff(input string, diff bson.D) (interface{}, error) {
-	if GetKey(diff, "a") == true {
-		return c.arrayExpression(input, diff)
+	array := GetKey(diff, "a") == true
+	var update interface{}
+	if array {
+		var err error
+		update, err = c.arrayExpression(input, diff)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		fields, err := c.objectChanges(input, diff)
+		if err != nil {
+			return nil, err
+		}
+		update = c.mergeObject(input, diff, fields)
 	}
-	fields, err := c.objectChanges(input, diff)
-	if err != nil {
-		return nil, err
-	}
-	merged := v2MergeObject(input, diff, fields)
 	if !c.overlap {
-		return merged, nil
+		return update, nil
 	}
-	// The full scan may already have copied a later scalar at this path.
-	// Keep just that value. Skipping the whole update would also discard
-	// the truncation and any changes to siblings. Preserve the normal
-	// $mergeObjects behavior for absent or null inputs.
-	canMerge := aggExpr("$in", bson.A{aggExpr("$type", input), bson.A{"object", "missing", "null"}})
-	return aggExpr("$cond", bson.A{canMerge, merged, input}), nil
+
+	// Test each path independently so a replacement copied by an exclusive
+	// full scan does not suppress valid sibling updates.
+	kind := aggExpr("$type", input)
+	matches := aggExpr("$eq", bson.A{kind, "object"})
+	if array {
+		matches = aggExpr("$isArray", input)
+	}
+	var mismatch interface{} = input
+	if !c.exclusiveTarget {
+		// Require the original container type even if the diff replaces
+		// every element. Both operators accept null/missing, so pass their
+		// type name for nullish inputs to make the write fail atomically.
+		value := aggExpr("$ifNull", bson.A{input, kind})
+		if array {
+			mismatch = aggExpr("$slice", bson.A{value, 0})
+		} else {
+			mismatch = aggExpr("$mergeObjects", bson.A{value, bson.D{}})
+		}
+	}
+	return aggExpr("$cond", bson.A{matches, update, mismatch}), nil
 }
 
-func v2MergeObject(input string, diff, fields bson.D) bson.D {
+func (c v2Converter) mergeObject(input string, diff, fields bson.D) bson.D {
 	// $$REMOVE omits the field from the patch. Remove the old key from the
 	// merge base too, including when this document is an array element.
 	var base interface{} = input
@@ -164,7 +187,16 @@ func v2MergeObject(input string, diff, fields bson.D) bson.D {
 				{Key: "v", Value: field.Value},
 			})
 		}
-		fields = aggExpr("$arrayToObject", bson.A{pairs})
+		var entries interface{} = pairs
+		if c.exclusiveTarget {
+			// A guarded field may already be absent. Omit the pair without
+			// a v field before $arrayToObject, but retain explicit nulls.
+			entries = aggExpr("$filter", bson.D{
+				{Key: "input", Value: pairs},
+				{Key: "cond", Value: aggExpr("$ne", bson.A{aggExpr("$type", "$$this.v"), "missing"})},
+			})
+		}
+		fields = aggExpr("$arrayToObject", bson.A{entries})
 	}
 	return aggExpr("$mergeObjects", bson.A{base, fields})
 }

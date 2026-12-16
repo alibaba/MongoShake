@@ -440,12 +440,12 @@ func IgnoreError(err error, op string, isFullSyncStage bool) bool {
 	return false
 }
 
-// A batch can cross the full/incremental boundary. Allow an already newer
-// target shape only for the individual updates in a known, finite overlap.
+// A batch can cross the full/incremental boundary. The timestamp bounds the
+// overlap per update, but cannot establish who wrote the target document.
 func updateForReplay(log *oplog.PartialLog, fullFinishTs int64) (interface{}, error) {
 	ts := utils.TimeStampToInt64(log.Timestamp)
 	if ts > 0 && ts <= fullFinishTs && fullFinishTs != math.MaxInt64 {
-		return log.UpdateValueForOverlap()
+		return log.UpdateValueForOverlap(conf.Options.IncrSyncExecutorV2OverlapExclusiveTarget)
 	}
 	return log.UpdateValue()
 }

@@ -91,7 +91,7 @@ func TestV2LiteralKeysWithoutTruncation(t *testing.T) {
 				strict, err := log.UpdateValue()
 				require.NoError(t, err)
 				require.IsType(t, mongo.Pipeline{}, strict)
-				overlap, err := log.UpdateValueForOverlap()
+				overlap, err := log.UpdateValueForOverlap(true)
 				require.NoError(t, err)
 				require.IsType(t, mongo.Pipeline{}, overlap)
 			}
@@ -118,17 +118,34 @@ func TestV2ArrayTruncationOverlapIsPerReplay(t *testing.T) {
 	lazy, err := ParseRaw(lazyFixture(t, "u", object, bson.D{{Key: "_id", Value: 1}}))
 	require.NoError(t, err)
 	for _, log := range []*ParsedLog{{Object: object}, &lazy.ParsedLog} {
-		overlap, err := log.UpdateValueForOverlap()
+		overlap, err := log.UpdateValueForOverlap(true)
 		require.NoError(t, err)
 		strict, err := log.UpdateValue()
 		require.NoError(t, err)
 		guarded := GetKey(overlap.(mongo.Pipeline)[0], "$set").(bson.D)
 		normal := GetKey(strict.(mongo.Pipeline)[0], "$set").(bson.D)
-		require.Equal(t, GetKey(normal, "a"), GetKey(guarded, "a"))
+		array := GetKey(GetKey(guarded, "a").(bson.D), "$cond")
+		require.Equal(t, bson.A{bson.D{{Key: "$isArray", Value: "$a"}}, GetKey(normal, "a"), "$a"}, array)
 		cond := GetKey(GetKey(guarded, "obj").(bson.D), "$cond").(bson.A)
 		require.Equal(t, GetKey(normal, "obj"), cond[1])
 		require.Equal(t, "$obj", cond[2])
 	}
+}
+
+func TestV2ArrayIndexOverlapIsPerReplay(t *testing.T) {
+	var object bson.D
+	require.NoError(t, bson.UnmarshalExtJSON([]byte(`{"$v":2,"diff":{"sb":{"a":true,"u0":2}}}`), false, &object))
+	log := &ParsedLog{Object: object}
+	overlap, err := log.UpdateValueForOverlap(true)
+	require.NoError(t, err)
+	require.IsType(t, mongo.Pipeline{}, overlap)
+	checked, err := log.UpdateValueForOverlap(false)
+	require.NoError(t, err)
+	require.IsType(t, mongo.Pipeline{}, checked)
+	require.NotEqual(t, overlap, checked)
+	strict, err := log.UpdateValue()
+	require.NoError(t, err)
+	require.Equal(t, bson.D{{Key: "$set", Value: bson.D{{Key: "b.0", Value: int32(2)}}}}, strict)
 }
 
 func TestV2ArrayTruncationRejectsInvalidDiff(t *testing.T) {
@@ -142,6 +159,10 @@ func TestV2ArrayTruncationRejectsInvalidDiff(t *testing.T) {
 		var diff bson.D
 		require.NoError(t, bson.UnmarshalExtJSON([]byte(input), false, &diff))
 		_, err := ConvertV2Oplog("", diff)
+		require.Error(t, err, input)
+		_, err = (v2Converter{overlap: true}).convertDiff("", diff)
+		require.Error(t, err, input)
+		_, err = (v2Converter{overlap: true, exclusiveTarget: true}).convertDiff("", diff)
 		require.Error(t, err, input)
 	}
 }
