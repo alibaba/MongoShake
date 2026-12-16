@@ -186,6 +186,27 @@ func NewMongoCommunityConnWithTLS(url string, connectMode string, timeout bool, 
 		tlsConfig, nil)
 }
 
+// readConcernFor maps a concern level to a constructor. Driver v2 removes
+// readconcern.New(Level(...)), so only named levels can be expressed.
+func readConcernFor(level string) (*readconcern.ReadConcern, error) {
+	switch level {
+	case ReadWriteConcernDefault:
+		return nil, nil
+	case ReadWriteConcernLocal:
+		return readconcern.Local(), nil
+	case ReadWriteConcernMajority:
+		return readconcern.Majority(), nil
+	case ReadWriteConcernLinearizable:
+		return readconcern.Linearizable(), nil
+	case ReadWriteConcernAvailable:
+		return readconcern.Available(), nil
+	case "snapshot":
+		return readconcern.Snapshot(), nil
+	default:
+		return nil, fmt.Errorf("unsupported read concern %q", level)
+	}
+}
+
 func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readConcern,
 	writeConcern string, tlsConfig MongoTLSConfig, monitor *event.CommandMonitor) (*options.ClientOptions, error) {
 	workingURL, originalTLSEnabled, err := PrepareMongoTLS(encodedURL, tlsConfig)
@@ -200,16 +221,17 @@ func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readC
 	}
 
 	// read concern
-	switch readConcern {
-	case ReadWriteConcernDefault:
-	default:
-		clientOps.SetReadConcern(readconcern.New(readconcern.Level(readConcern)))
+	rc, err := readConcernFor(readConcern)
+	if err != nil {
+		return nil, err
+	}
+	if rc != nil {
+		clientOps.SetReadConcern(rc)
 	}
 
 	// write concern
-	switch writeConcern {
-	case ReadWriteConcernMajority:
-		clientOps.SetWriteConcern(writeconcern.New(writeconcern.WMajority()))
+	if writeConcern == ReadWriteConcernMajority {
+		clientOps.SetWriteConcern(writeconcern.Majority())
 	}
 
 	// read pref
@@ -270,12 +292,8 @@ func newMongoCommunityConnWithMonitorTLS(url string, connectMode string, timeout
 	ctx := context.Background()
 
 	// connect
-	client, err := mongo.NewClient(clientOps)
+	client, err := mongo.Connect(ctx, clientOps)
 	if err != nil {
-		return nil, fmt.Errorf("new client failed: %w", sanitizeTargetError(err, encodedURL, url))
-	}
-	if err := client.Connect(ctx); err != nil {
-		disconnect(client)
 		return nil, fmt.Errorf("connect to %s failed: %w", safeTarget,
 			sanitizeTargetError(err, encodedURL, url))
 	}
@@ -335,7 +353,7 @@ func (conn *MongoCommunityConn) HasOplogNs(queryCondition bson.M) bool {
 func (conn *MongoCommunityConn) AcquireReplicaSetName() string {
 
 	res, err := conn.Client.Database("admin").
-		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).Raw()
 	if err != nil {
 		l.Logger.Warnf("Replica set name not found in system.replset: %v", err)
 		return ""
@@ -465,7 +483,7 @@ func isIndexScanSkipError(err error) bool {
 func (conn *MongoCommunityConn) CurrentDate() primitive.Timestamp {
 
 	res, _ := conn.Client.Database("admin").
-		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).Raw()
 
 	t, i, ok := res.Lookup("operationTime").TimestampOK()
 	if !ok {
@@ -478,7 +496,7 @@ func (conn *MongoCommunityConn) CurrentDate() primitive.Timestamp {
 
 func (conn *MongoCommunityConn) IsTimeSeriesCollection(dbName string, collName string) bool {
 	res, _ := conn.Client.Database(dbName).
-		RunCommand(conn.ctx, bson.D{{"collStats", collName}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"collStats", collName}}).Raw()
 
 	_, timeseries := res.Lookup("timeseries").DocumentOK()
 
