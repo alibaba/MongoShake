@@ -1,13 +1,13 @@
 package collector
 
 import (
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
@@ -75,7 +75,7 @@ func TestObservePutDelayUsesLatestAckedOplog(t *testing.T) {
 				SourceTime: firstTS,
 				Parsed: &oplog.PartialLog{
 					ParsedLog: oplog.ParsedLog{
-						Timestamp: primitive.Timestamp{T: uint32(firstTS.Unix()), I: 1},
+						Timestamp: bson.Timestamp{T: uint32(firstTS.Unix()), I: 1},
 					},
 				},
 			},
@@ -83,7 +83,7 @@ func TestObservePutDelayUsesLatestAckedOplog(t *testing.T) {
 				SourceTime: secondSourceTime,
 				Parsed: &oplog.PartialLog{
 					ParsedLog: oplog.ParsedLog{
-						Timestamp: primitive.Timestamp{T: uint32(secondTS.Unix()), I: 2},
+						Timestamp: bson.Timestamp{T: uint32(secondTS.Unix()), I: 2},
 					},
 				},
 			},
@@ -91,14 +91,14 @@ func TestObservePutDelayUsesLatestAckedOplog(t *testing.T) {
 				SourceTime: thirdTS,
 				Parsed: &oplog.PartialLog{
 					ParsedLog: oplog.ParsedLog{
-						Timestamp: primitive.Timestamp{T: uint32(thirdTS.Unix()), I: 3},
+						Timestamp: bson.Timestamp{T: uint32(thirdTS.Unix()), I: 3},
 					},
 				},
 			},
 		},
 	}
 
-	ack := utils.TimeStampToInt64(primitive.Timestamp{T: uint32(secondTS.Unix()), I: 2})
+	ack := utils.TimeStampToInt64(bson.Timestamp{T: uint32(secondTS.Unix()), I: 2})
 	worker.observePutDelay(ack, now)
 
 	assert.Equal(t, int64(8_000), atomic.LoadInt64(&metric.OplogPutDelay), "should be equal")
@@ -119,14 +119,14 @@ func TestObservePutDelayFallsBackToTimestamp(t *testing.T) {
 			{
 				Parsed: &oplog.PartialLog{
 					ParsedLog: oplog.ParsedLog{
-						Timestamp: primitive.Timestamp{T: uint32(secondTS.Unix()), I: 2},
+						Timestamp: bson.Timestamp{T: uint32(secondTS.Unix()), I: 2},
 					},
 				},
 			},
 		},
 	}
 
-	ack := utils.TimeStampToInt64(primitive.Timestamp{T: uint32(secondTS.Unix()), I: 2})
+	ack := utils.TimeStampToInt64(bson.Timestamp{T: uint32(secondTS.Unix()), I: 2})
 	worker.observePutDelay(ack, now)
 
 	assert.Equal(t, int64(6_000), atomic.LoadInt64(&metric.OplogPutDelay), "should be equal")

@@ -5,8 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestHash(t *testing.T) {
@@ -17,7 +16,7 @@ func TestHash(t *testing.T) {
 		t.Logf("TestHash case %d.\n", nr)
 		nr++
 
-		objectID := primitive.NewObjectID()
+		objectID := bson.NewObjectID()
 		hashVal := Hash(objectID)
 
 		assert.NotEqual(t, DefaultHashValue, hashVal, "Hash value for ObjectID should not be default")
@@ -126,8 +125,8 @@ func TestHash(t *testing.T) {
 		t.Logf("TestHash case %d.\n", nr)
 		nr++
 
-		objectID1 := primitive.NewObjectID()
-		objectID2, _ := primitive.ObjectIDFromHex("5e4fa224a6717632d6ee2e85")
+		objectID1 := bson.NewObjectID()
+		objectID2, _ := bson.ObjectIDFromHex("5e4fa224a6717632d6ee2e85")
 
 		hashVal1 := Hash(objectID1)
 		hashVal2 := Hash(objectID2)
@@ -153,7 +152,7 @@ func TestDistributeOplogByMod(t *testing.T) {
 	// test DistributeOplogByMod
 
 	var nr int
-	oid, _ := primitive.ObjectIDFromHex("5e4fa224a6717632d6ee2e85")
+	oid, _ := bson.ObjectIDFromHex("5e4fa224a6717632d6ee2e85")
 
 	// TableHasher
 	// only for print
@@ -245,7 +244,7 @@ func TestDistributeOplogByMod(t *testing.T) {
 		// txn
 		log6 := &PartialLog{
 			ParsedLog: ParsedLog{
-				Timestamp: primitive.Timestamp{T: 1234, I: 1},
+				Timestamp: bson.Timestamp{T: 1234, I: 1},
 				LSID:      bson.Raw{0, 0, 0, 0, 1},
 				Operation: "c",
 				Namespace: "admin.$cmd",
@@ -263,10 +262,10 @@ func TestDistributeOplogByMod(t *testing.T) {
 		assert.Equal(t, Hash("admin.$cmd")%8, pkh.DistributeOplogByMod(log6, 8), "should be equal")
 
 		// vectored insert
-		prevOpTime, _ := bson.Marshal(bson.D{{"ts", primitive.Timestamp{T: 1234, I: 1}}})
+		prevOpTime, _ := bson.Marshal(bson.D{{"ts", bson.Timestamp{T: 1234, I: 1}}})
 		log7 := &PartialLog{
 			ParsedLog: ParsedLog{
-				Timestamp: primitive.Timestamp{T: 1234, I: 1},
+				Timestamp: bson.Timestamp{T: 1234, I: 1},
 				LSID:      bson.Raw{0, 0, 0, 0, 1},
 				Operation: "c",
 				Namespace: "admin.$cmd",
@@ -285,7 +284,7 @@ func TestDistributeOplogByMod(t *testing.T) {
 
 		log8 := &PartialLog{
 			ParsedLog: ParsedLog{
-				Timestamp: primitive.Timestamp{T: 1234, I: 2},
+				Timestamp: bson.Timestamp{T: 1234, I: 2},
 				LSID:      bson.Raw{0, 0, 0, 0, 1},
 				Operation: "c",
 				Namespace: "admin.$cmd",

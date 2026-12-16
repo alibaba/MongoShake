@@ -5,8 +5,7 @@ import (
 	"math/rand"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/oplog"
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
@@ -42,7 +41,7 @@ func (tunnel *MockReader) Link(replayer []Replayer) error {
 }
 
 func (generator *FakeGenerator) start() {
-	existIds := make(map[string]primitive.ObjectID, 10000000)
+	existIds := make(map[string]bson.ObjectID, 10000000)
 	for {
 		var batch []*oplog.GenericOplog
 		var partialLog *oplog.PartialLog
@@ -50,7 +49,7 @@ func (generator *FakeGenerator) start() {
 		for i := 0; i != BatchSize; i++ {
 			partialLog = &oplog.PartialLog{
 				ParsedLog: oplog.ParsedLog{
-					Timestamp: primitive.Timestamp{T: uint32(time.Now().Unix()), I: 0},
+					Timestamp: bson.Timestamp{T: uint32(time.Now().Unix()), I: 0},
 					Namespace: fmt.Sprintf("%s_%d", TableName, generator.index),
 				},
 			}
@@ -88,7 +87,7 @@ func (generator *FakeGenerator) start() {
 				}
 			default:
 				// insert 70%
-				oid := primitive.NewObjectID()
+				oid := bson.NewObjectID()
 				partialLog.Operation = "i"
 				partialLog.Gid = "mock-insert"
 				partialLog.Object = bson.D{

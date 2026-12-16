@@ -6,10 +6,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -91,8 +90,8 @@ func TestCommandWriterUpdateAndDelete(t *testing.T) {
 	upd := &OplogRecord{original: &PartialLogWithCallback{partialLog: &oplog.PartialLog{
 		ParsedLog: oplog.ParsedLog{
 			Operation: "u",
-			Object:    bson.D{primitive.E{Key: "$set", Value: bson.D{primitive.E{Key: "x", Value: 99}}}},
-			Query:     bson.D{primitive.E{Key: "_id", Value: 3}},
+			Object:    bson.D{bson.E{Key: "$set", Value: bson.D{bson.E{Key: "x", Value: 99}}}},
+			Query:     bson.D{bson.E{Key: "_id", Value: 3}},
 		},
 	}}}
 	require.NoError(t, cw.doUpdate(db, "upd", meta, []*OplogRecord{upd}, false))
@@ -120,10 +119,10 @@ func TestCommandWriterDoCommandDDL(t *testing.T) {
 		ParsedLog: oplog.ParsedLog{
 			Operation: "c",
 			Object: bson.D{
-				primitive.E{Key: "createIndexes", Value: "ddl"},
-				primitive.E{Key: "indexes", Value: bson.A{bson.D{
-					primitive.E{Key: "key", Value: bson.D{primitive.E{Key: "x", Value: 1}}},
-					primitive.E{Key: "name", Value: "x_1"},
+				bson.E{Key: "createIndexes", Value: "ddl"},
+				bson.E{Key: "indexes", Value: bson.A{bson.D{
+					bson.E{Key: "key", Value: bson.D{bson.E{Key: "x", Value: 1}}},
+					bson.E{Key: "name", Value: "x_1"},
 				}}},
 			},
 		},
@@ -149,7 +148,7 @@ func TestCommandWriterUpdateOnInsertSecondaryDupDeleteAndRetry(t *testing.T) {
 
 	// unique secondary index so an upsert with a new _id but same x conflicts
 	_, err := conn.Client.Database(db).Collection("uoidup").Indexes().CreateOne(ctx,
-		mongo.IndexModel{Keys: bson.D{primitive.E{Key: "x", Value: 1}},
+		mongo.IndexModel{Keys: bson.D{bson.E{Key: "x", Value: 1}},
 			Options: options.Index().SetUnique(true).SetName("x_1")})
 	require.NoError(t, err)
 	require.NoError(t, cw.doInsert(db, "uoidup", bson.E{}, []*OplogRecord{mockOplogRecord(1, 1, 0)}, false))

@@ -11,10 +11,9 @@ import (
 	"github.com/mongodb/mongo-tools-common/json"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -38,7 +37,7 @@ func mockDeleteOplogRecord(oId interface{}) *OplogRecord {
 			partialLog: &oplog.PartialLog{
 				ParsedLog: oplog.ParsedLog{
 					Object: bson.D{
-						primitive.E{
+						bson.E{
 							Key:   "_id",
 							Value: oId,
 						},
@@ -55,11 +54,11 @@ func mockOplogRecord(oId, oX interface{}, o2Id int) *OplogRecord {
 			partialLog: &oplog.PartialLog{
 				ParsedLog: oplog.ParsedLog{
 					Object: bson.D{
-						primitive.E{
+						bson.E{
 							Key:   "_id",
 							Value: oId,
 						},
-						primitive.E{
+						bson.E{
 							Key:   "x",
 							Value: oX,
 						},
@@ -78,10 +77,10 @@ func mockOplogRecord(oId, oX interface{}, o2Id int) *OplogRecord {
 	return or
 }
 
-func objectIdFromInt(num int64) primitive.ObjectID {
-	objectId, err := primitive.ObjectIDFromHex(fmt.Sprintf("%024s", strconv.FormatInt(num, 10)))
+func objectIdFromInt(num int64) bson.ObjectID {
+	objectId, err := bson.ObjectIDFromHex(fmt.Sprintf("%024s", strconv.FormatInt(num, 10)))
 	if err != nil {
-		return primitive.ObjectID{}
+		return bson.ObjectID{}
 	}
 
 	return objectId
@@ -347,11 +346,11 @@ func TestSingleWriter(t *testing.T) {
 					partialLog: &oplog.PartialLog{
 						ParsedLog: oplog.ParsedLog{
 							Object: bson.D{
-								primitive.E{
+								bson.E{
 									Key:   "_id",
 									Value: 110011,
 								},
-								primitive.E{
+								bson.E{
 									Key:   "x",
 									Value: nil,
 								},
@@ -377,13 +376,13 @@ func TestSingleWriter(t *testing.T) {
 				original: &PartialLogWithCallback{
 					partialLog: &oplog.PartialLog{
 						ParsedLog: oplog.ParsedLog{
-							Timestamp: primitive.Timestamp{T: 0, I: 1},
+							Timestamp: bson.Timestamp{T: 0, I: 1},
 							Object: bson.D{
-								primitive.E{
+								bson.E{
 									Key:   "$v",
 									Value: 1,
 								},
-								primitive.E{
+								bson.E{
 									Key: "$set",
 									Value: bson.M{
 										"x.0.y": 123,
@@ -855,11 +854,11 @@ func TestBulkWriter(t *testing.T) {
 					partialLog: &oplog.PartialLog{
 						ParsedLog: oplog.ParsedLog{
 							Object: bson.D{
-								primitive.E{
+								bson.E{
 									Key:   "_id",
 									Value: 110011,
 								},
-								primitive.E{
+								bson.E{
 									Key:   "x",
 									Value: nil,
 								},
@@ -885,9 +884,9 @@ func TestBulkWriter(t *testing.T) {
 				original: &PartialLogWithCallback{
 					partialLog: &oplog.PartialLog{
 						ParsedLog: oplog.ParsedLog{
-							Timestamp: primitive.Timestamp{T: 0, I: 1},
+							Timestamp: bson.Timestamp{T: 0, I: 1},
 							Object: bson.D{
-								primitive.E{
+								bson.E{
 									Key: "$set",
 									Value: bson.M{
 										"x.0.y": 123,
@@ -1363,11 +1362,11 @@ func TestCommandWriter(t *testing.T) {
 					partialLog: &oplog.PartialLog{
 						ParsedLog: oplog.ParsedLog{
 							Object: bson.D{
-								primitive.E{
+								bson.E{
 									Key:   "_id",
 									Value: 110011,
 								},
-								primitive.E{
+								bson.E{
 									Key:   "x",
 									Value: nil,
 								},
@@ -1393,9 +1392,9 @@ func TestCommandWriter(t *testing.T) {
 				original: &PartialLogWithCallback{
 					partialLog: &oplog.PartialLog{
 						ParsedLog: oplog.ParsedLog{
-							Timestamp: primitive.Timestamp{T: 0, I: 1},
+							Timestamp: bson.Timestamp{T: 0, I: 1},
 							Object: bson.D{
-								primitive.E{
+								bson.E{
 									Key:   "x.0.y",
 									Value: 123,
 								},
@@ -1736,7 +1735,7 @@ func TestRunCommand(t *testing.T) {
 							{
 								"ns": "zz.y",
 								"op": "i",
-								"ui": primitive.Binary{
+								"ui": bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								},
@@ -1745,7 +1744,7 @@ func TestRunCommand(t *testing.T) {
 							{
 								"ns": "zz.y",
 								"op": "i",
-								"ui": primitive.Binary{
+								"ui": bson.Binary{
 									Subtype: 4,
 									Data:    []byte{0, 1, 3, 4, 5, 6, 7},
 								},
@@ -2457,19 +2456,19 @@ func TestTimeSeriesIntegration(t *testing.T) {
 					{Key: "b", Value: bson.D{
 						{Key: "temperature", Value: bson.D{
 							{Key: "o", Value: int32(10)},
-							{Key: "d", Value: primitive.Binary{Subtype: 0, Data: []byte("oGsAMAAoAh4BAA==")}},
+							{Key: "d", Value: bson.Binary{Subtype: 0, Data: []byte("oGsAMAAoAh4BAA==")}},
 						}},
 						{Key: "time", Value: bson.D{
 							{Key: "o", Value: int32(10)},
-							{Key: "d", Value: primitive.Binary{Subtype: 0, Data: []byte("gQx8ksAn+XuSDgAAAAAAAAAA")}},
+							{Key: "d", Value: bson.Binary{Subtype: 0, Data: []byte("gQx8ksAn+XuSDgAAAAAAAAAA")}},
 						}},
 						{Key: "humidity", Value: bson.D{
 							{Key: "o", Value: int32(10)},
-							{Key: "d", Value: primitive.Binary{Subtype: 0, Data: []byte("kBsACAAQADoAAA==")}},
+							{Key: "d", Value: bson.Binary{Subtype: 0, Data: []byte("kBsACAAQADoAAA==")}},
 						}},
 						{Key: "pressure", Value: bson.D{
 							{Key: "o", Value: int32(10)},
-							{Key: "d", Value: primitive.Binary{Subtype: 0, Data: []byte("sJsASABQABIAAA==")}},
+							{Key: "d", Value: bson.Binary{Subtype: 0, Data: []byte("sJsASABQABIAAA==")}},
 						}},
 					}},
 				}},
@@ -2582,7 +2581,7 @@ func TestTimeSeriesIntegration(t *testing.T) {
 					{Key: "b", Value: bson.D{
 						{Key: "temperature", Value: bson.D{
 							{Key: "o", Value: int32(10)},
-							{Key: "d", Value: primitive.Binary{Subtype: 0, Data: []byte("oGsAMAAoAh4BAA==")}},
+							{Key: "d", Value: bson.Binary{Subtype: 0, Data: []byte("oGsAMAAoAh4BAA==")}},
 						}},
 					}},
 				}},
@@ -2967,8 +2966,8 @@ func TestSingleWriterDeleteOnNonIdDupKey(t *testing.T) {
 	assert.NoError(t, err)
 
 	// insert doc {_id: A, x: 1}
-	idA := primitive.NewObjectID()
-	idB := primitive.NewObjectID()
+	idA := bson.NewObjectID()
+	idB := bson.NewObjectID()
 	inserts := []*OplogRecord{mockOplogRecord(idA, int32(1), -1)}
 	err = writer.doInsert(testDb, testCollection, bson.E{}, inserts, false)
 	assert.NoError(t, err)
@@ -3008,8 +3007,8 @@ func TestSingleWriterDeleteOnNonIdDupKeyDisabled(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	idA := primitive.NewObjectID()
-	idB := primitive.NewObjectID()
+	idA := bson.NewObjectID()
+	idB := bson.NewObjectID()
 	inserts := []*OplogRecord{mockOplogRecord(idA, int32(1), -1)}
 	err = writer.doInsert(testDb, testCollection, bson.E{}, inserts, false)
 	assert.NoError(t, err)

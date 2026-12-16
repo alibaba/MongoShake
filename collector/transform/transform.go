@@ -5,8 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -90,7 +89,7 @@ func TransformDBRef(logObject bson.D, db string, nsTrans *NamespaceTransform) bs
 		if len(logObject) > 2 {
 			logObject[2].Value = tuple[0]
 		} else {
-			logObject = append(logObject, primitive.E{"$db", tuple[0]})
+			logObject = append(logObject, bson.E{"$db", tuple[0]})
 		}
 		return logObject
 	}

@@ -9,8 +9,7 @@ import (
 	"time"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/collector/ckpt"
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
@@ -119,7 +118,7 @@ func (p *Persister) InitDiskQueue(dqName string, createIfMissing bool) error {
 	return nil
 }
 
-func (p *Persister) GetQueryTsFromDiskQueue() primitive.Timestamp {
+func (p *Persister) GetQueryTsFromDiskQueue() bson.Timestamp {
 	if p.DiskQueue == nil {
 		l.Logger.Panicf("persister replset[%v] get query timestamp from nil disk queue", p.replset)
 	}
@@ -130,7 +129,7 @@ func (p *Persister) GetQueryTsFromDiskQueue() primitive.Timestamp {
 			p.replset, err)
 	}
 	if lastTs == 0 {
-		return primitive.Timestamp{}
+		return bson.Timestamp{}
 	}
 	return utils.Int64ToTimestamp(lastTs)
 }

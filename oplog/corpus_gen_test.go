@@ -9,8 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type corpusCase struct {
@@ -34,13 +33,13 @@ func intp(v int) *int    { return &v }
 // between driver lines: timestamps, binary, raw subdocuments, omitempty
 // pointers in both states, maps, and the 8.0-era fields.
 func corpusCases(t *testing.T) []corpusCase {
-	lsid, err := bson.Marshal(bson.D{{Key: "id", Value: primitive.Binary{Subtype: 0x04, Data: []byte("0123456789abcdef")}}})
+	lsid, err := bson.Marshal(bson.D{{Key: "id", Value: bson.Binary{Subtype: 0x04, Data: []byte("0123456789abcdef")}}})
 	require.NoError(t, err, "marshal lsid fixture")
-	prev, err := bson.Marshal(bson.D{{Key: "ts", Value: primitive.Timestamp{T: 90, I: 1}}, {Key: "t", Value: int64(3)}})
+	prev, err := bson.Marshal(bson.D{{Key: "ts", Value: bson.Timestamp{T: 90, I: 1}}, {Key: "t", Value: int64(3)}})
 	require.NoError(t, err, "marshal prevOpTime fixture")
 
 	base := ParsedLog{
-		Timestamp: primitive.Timestamp{T: 1700000000, I: 7},
+		Timestamp: bson.Timestamp{T: 1700000000, I: 7},
 		Version:   2,
 		Operation: "i",
 		Namespace: "db.coll",
@@ -61,28 +60,28 @@ func corpusCases(t *testing.T) []corpusCase {
 	withPtrs.UniqueIndexes = bson.M{"x": int32(1)}
 	withPtrs.LSID = bson.Raw(lsid)
 	withPtrs.PrevOpTime = bson.Raw(prev)
-	withPtrs.UI = &primitive.Binary{Subtype: 0x04, Data: []byte("abcdef0123456789")}
+	withPtrs.UI = &bson.Binary{Subtype: 0x04, Data: []byte("abcdef0123456789")}
 
 	zeroTs := base
-	zeroTs.Timestamp = primitive.Timestamp{}
+	zeroTs.Timestamp = bson.Timestamp{}
 
 	richTypes := base
 	richTypes.Object = bson.D{
-		{Key: "min", Value: primitive.MinKey{}},
-		{Key: "max", Value: primitive.MaxKey{}},
-		{Key: "oid", Value: primitive.ObjectID{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}},
-		{Key: "dt", Value: primitive.NewDateTimeFromTime(time.Unix(1700000000, 0).UTC())},
-		{Key: "dec", Value: primitive.NewDecimal128(123, 456)},
-		{Key: "re", Value: primitive.Regex{Pattern: "^a", Options: "i"}},
-		{Key: "code", Value: primitive.CodeWithScope{Code: "function(){}", Scope: bson.M{"a": int32(1)}}},
-		{Key: "undef", Value: primitive.Undefined{}},
+		{Key: "min", Value: bson.MinKey{}},
+		{Key: "max", Value: bson.MaxKey{}},
+		{Key: "oid", Value: bson.ObjectID{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}},
+		{Key: "dt", Value: bson.NewDateTimeFromTime(time.Unix(1700000000, 0).UTC())},
+		{Key: "dec", Value: bson.NewDecimal128(123, 456)},
+		{Key: "re", Value: bson.Regex{Pattern: "^a", Options: "i"}},
+		{Key: "code", Value: bson.CodeWithScope{Code: "function(){}", Scope: bson.M{"a": int32(1)}}},
+		{Key: "undef", Value: bson.Undefined{}},
 		{Key: "arr", Value: bson.A{int32(1), "two", bson.D{{Key: "k", Value: "v"}}}},
 		{Key: "nested", Value: bson.D{{Key: "b", Value: bson.D{{Key: "c", Value: int32(3)}}}}},
 		{Key: "bool", Value: true},
 		{Key: "dbl", Value: float64(1.5)},
 		{Key: "bytes", Value: []byte{0xde, 0xad, 0xbe, 0xef}},
-		{Key: "bin", Value: primitive.Binary{Subtype: 0x80, Data: []byte{1, 2, 3, 4}}},
-		{Key: "ts", Value: primitive.Timestamp{T: 1700000001, I: 2}},
+		{Key: "bin", Value: bson.Binary{Subtype: 0x80, Data: []byte{1, 2, 3, 4}}},
+		{Key: "ts", Value: bson.Timestamp{T: 1700000001, I: 2}},
 	}
 
 	multiKeyUK := withPtrs

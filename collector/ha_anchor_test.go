@@ -9,8 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/collector/ckpt"
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
@@ -72,7 +71,7 @@ func durableCkpt(t *testing.T, conn *utils.MongoCommunityConn, db string) int64 
 	switch v := doc["ckpt"].(type) {
 	case int64:
 		return v
-	case primitive.Timestamp:
+	case bson.Timestamp:
 		return utils.TimeStampToInt64(v)
 	}
 	return -1
@@ -129,7 +128,7 @@ func TestHADemotedFormerLeaderDoesNotWrite(t *testing.T) {
 	r.SetQueryTimestampOnEmpty(future)
 
 	// inject a successor election record, then run the real quorum code to demote
-	electionID := primitive.NewObjectID()
+	electionID := bson.NewObjectID()
 	quorum.UseElectionObjectId(electionID)
 	_, err := conn.Client.Database(db).Collection("election").InsertOne(context.Background(), bson.M{
 		"_id": electionID, "pid": int64(-1), "host": "review-successor", "heartbeat": time.Now().Unix() + 600,
@@ -145,7 +144,7 @@ func TestHADemotedFormerLeaderDoesNotWrite(t *testing.T) {
 	require.False(t, quorum.IsMaster(), "real quorum code must demote after observing the successor")
 	cancel()
 	<-done // join before restoring globals
-	quorum.UseElectionObjectId(primitive.ObjectID{})
+	quorum.UseElectionObjectId(bson.ObjectID{})
 
 	// former leader's first read must not write nor open the stream
 	_ = r.EnsureNetwork()

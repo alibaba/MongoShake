@@ -7,8 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/collector/ckpt"
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
@@ -44,7 +43,7 @@ func mockOplogsBinaryWithTs(t *testing.T, ts int64) []byte {
 	return ret
 }
 
-func mockRawOplogBinaryWithTs(t *testing.T, ts primitive.Timestamp) []byte {
+func mockRawOplogBinaryWithTs(t *testing.T, ts bson.Timestamp) []byte {
 	t.Helper()
 
 	ret, err := bson.Marshal(bson.D{
@@ -64,7 +63,7 @@ func TestPersisterGetQueryTsFromDiskQueueReadsStoredTimestamp(t *testing.T) {
 		conf.Options.IncrSyncMongoFetchMethod = oldFetchMethod
 	}()
 
-	want := primitive.Timestamp{T: 1234, I: 56}
+	want := bson.Timestamp{T: 1234, I: 56}
 	persister := &Persister{
 		replset: "rs-raw-ts",
 		DiskQueue: &fakeOplogSpool{

@@ -5,8 +5,7 @@ import (
 	"time"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
@@ -27,7 +26,7 @@ var (
 		Parsed: &oplog.PartialLog{ // initial fake oplog only used in comparison
 			ParsedLog: oplog.ParsedLog{
 				// fake timestamp that doesn't appear in reality, must be the smallest ts for compare in SetLastLog
-				Timestamp: primitive.Timestamp{T: 0, I: 0},
+				Timestamp: bson.Timestamp{T: 0, I: 0},
 				Operation: "meaningless operation",
 			},
 		},
@@ -46,9 +45,9 @@ func getTargetDelay() int64 {
 	}
 }
 
-func getExitPoint() primitive.Timestamp {
+func getExitPoint() bson.Timestamp {
 	if utils.IncrSentinelOptions.ExitPoint <= 0 {
-		return primitive.Timestamp{}
+		return bson.Timestamp{}
 	}
 
 	// change to timestamp

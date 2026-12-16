@@ -7,9 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
@@ -42,14 +41,14 @@ func TestDDLReplayResolvesTargetByNamespace(t *testing.T) {
 	ctx := context.Background()
 
 	// a v4 uuid that no target collection has: stands for the source collection
-	sourceUUID := &primitive.Binary{Subtype: 4, Data: []byte{
+	sourceUUID := &bson.Binary{Subtype: 4, Data: []byte{
 		0x11, 0x11, 0x11, 0x11, 0x22, 0x22, 0x43, 0x33,
 		0x84, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55,
 	}}
 
 	makeLog := func(ts uint32, obj bson.D) *oplog.PartialLog {
 		return &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-			Timestamp: primitive.Timestamp{T: ts, I: 1},
+			Timestamp: bson.Timestamp{T: ts, I: 1},
 			Operation: "c",
 			Namespace: db + ".$cmd",
 			Object:    obj,
@@ -85,12 +84,12 @@ func TestDDLReplayResolvesTargetByNamespace(t *testing.T) {
 		return len(names) > 0
 	}
 
-	collectionUUID := func(t *testing.T, name string) primitive.Binary {
+	collectionUUID := func(t *testing.T, name string) bson.Binary {
 		var res struct {
 			Cursor struct {
 				FirstBatch []struct {
 					Info struct {
-						UUID primitive.Binary `bson:"uuid"`
+						UUID bson.Binary `bson:"uuid"`
 					} `bson:"info"`
 				} `bson:"firstBatch"`
 			} `bson:"cursor"`

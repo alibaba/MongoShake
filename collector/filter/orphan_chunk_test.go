@@ -1,12 +1,12 @@
 package filter
 
 import (
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 func TestFromHex(t *testing.T) {
@@ -40,22 +40,22 @@ func TestGetBsonTypeCanonicalisation(t *testing.T) {
 		{"s", BsonTypeString, "s"},
 		{true, BsonTypeBool, int64(1)},
 		{false, BsonTypeBool, int64(0)},
-		{primitive.DateTime(1234), BsonTypeDate, int64(1234)},
-		{primitive.MinKey{}, BsonMinKey, nil},
-		{primitive.MaxKey{}, BsonMaxKey, nil},
+		{bson.DateTime(1234), BsonTypeDate, int64(1234)},
+		{bson.MinKey{}, BsonMinKey, nil},
+		{bson.MaxKey{}, BsonMaxKey, nil},
 	} {
 		got, val := getBsonType(tc.in)
 		assert.Equal(t, tc.want, got, "%T", tc.in)
 		assert.Equal(t, tc.val, val, "%T", tc.in)
 	}
 
-	oid := primitive.NewObjectID()
+	oid := bson.NewObjectID()
 	got, val := getBsonType(oid)
 	assert.Equal(t, BsonTypeOid, got)
 	assert.Equal(t, oid.Hex(), val)
 
 	// T occupies the high 32 bits and must stay unsigned past 2^31
-	ts := primitive.Timestamp{T: 0x80000000, I: 7}
+	ts := bson.Timestamp{T: 0x80000000, I: 7}
 	got, val = getBsonType(ts)
 	assert.Equal(t, BsonTypeTstamp, got)
 	assert.Equal(t, uint64(0x80000000)<<32|uint64(7), val)
@@ -79,8 +79,8 @@ func TestNumericCmpMixedAndFloat(t *testing.T) {
 }
 
 func TestChunkComparisonsPerType(t *testing.T) {
-	oidA, oidB := primitive.ObjectID{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-		primitive.ObjectID{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}
+	oidA, oidB := bson.ObjectID{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+		bson.ObjectID{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}
 	for _, tc := range []struct {
 		name string
 		lo   interface{}
@@ -91,8 +91,8 @@ func TestChunkComparisonsPerType(t *testing.T) {
 		{"string", "a", "b"},
 		{"oid", oidA, oidB},
 		{"bool", false, true},
-		{"date", primitive.DateTime(1), primitive.DateTime(2)},
-		{"timestamp", primitive.Timestamp{T: 1, I: 0}, primitive.Timestamp{T: 2, I: 0}},
+		{"date", bson.DateTime(1), bson.DateTime(2)},
+		{"timestamp", bson.Timestamp{T: 1, I: 0}, bson.Timestamp{T: 2, I: 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.True(t, chunkLt(tc.lo, tc.hi))
@@ -107,14 +107,14 @@ func TestChunkComparisonsPerType(t *testing.T) {
 
 func TestChunkMinMaxKeys(t *testing.T) {
 	// MinKey/MaxKey are equal to themselves and never ordered against anything
-	for _, k := range []interface{}{primitive.MinKey{}, primitive.MaxKey{}, int64(math.MinInt64), int64(math.MaxInt64)} {
+	for _, k := range []interface{}{bson.MinKey{}, bson.MaxKey{}, int64(math.MinInt64), int64(math.MaxInt64)} {
 		assert.True(t, chunkEqual(k, k))
 		assert.False(t, chunkGt(k, k))
 		assert.False(t, chunkLt(k, k))
 	}
 	// int64 sentinels canonicalise to the same tags as the primitive keys
-	assert.True(t, chunkEqual(primitive.MinKey{}, int64(math.MinInt64)))
-	assert.True(t, chunkEqual(primitive.MaxKey{}, int64(math.MaxInt64)))
+	assert.True(t, chunkEqual(bson.MinKey{}, int64(math.MinInt64)))
+	assert.True(t, chunkEqual(bson.MaxKey{}, int64(math.MaxInt64)))
 }
 
 func TestChunkCrossTypeOrdering(t *testing.T) {
@@ -142,8 +142,8 @@ func TestNumericTypeTags(t *testing.T) {
 
 func TestChunkTimestampIncrementOrdering(t *testing.T) {
 	// same seconds, different increment: the low 32 bits must decide
-	lo := primitive.Timestamp{T: 100, I: 1}
-	hi := primitive.Timestamp{T: 100, I: 2}
+	lo := bson.Timestamp{T: 100, I: 1}
+	hi := bson.Timestamp{T: 100, I: 2}
 	require.True(t, chunkLt(lo, hi))
 	require.True(t, chunkGt(hi, lo))
 	require.False(t, chunkEqual(lo, hi))

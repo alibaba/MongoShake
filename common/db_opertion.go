@@ -8,11 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/event"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/event"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -122,7 +121,7 @@ func getOplogTimestamp(conn *MongoCommunityConn, sortType int) (int64, error) {
 		return 0, err
 	}
 
-	return TimeStampToInt64(result["ts"].(primitive.Timestamp)), nil
+	return TimeStampToInt64(result["ts"].(bson.Timestamp)), nil
 }
 
 // GetNewestTimestampByConn return newest oplog
@@ -192,7 +191,7 @@ func timestampQueryMonitor(sourceURL, connectMode string) *event.CommandMonitor 
 		}
 		l.Logger.Infof("Read oplog timestamp source[%s], connectMode[%s], actualConnection[%s], ts[%v]",
 			BlockMongoUrlPassword(sourceURL, "***"), connectMode, e.ConnectionID,
-			primitive.Timestamp{T: seconds, I: increment})
+			bson.Timestamp{T: seconds, I: increment})
 	}}
 }
 

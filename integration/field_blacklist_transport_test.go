@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func fbFileWriteConf(t *testing.T, srcURL, outFile, logDir string) string {

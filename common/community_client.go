@@ -10,15 +10,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/event"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/description"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/mongo/readconcern"
-	"go.mongodb.org/mongo-driver/mongo/readpref"
-	"go.mongodb.org/mongo-driver/mongo/writeconcern"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/event"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -44,12 +42,12 @@ func (conn *MongoCommunityConn) observeTopology(e *event.TopologyDescriptionChan
 	known := false
 	for _, server := range e.NewDescription.Servers {
 		switch server.Kind {
-		case description.Standalone, description.RSPrimary, description.Mongos:
-			if server.WireVersion == nil {
+		case "Standalone", "RSPrimary", "Mongos":
+			if server.MaxWireVersion == 0 {
 				continue
 			}
 			known = true
-			if server.WireVersion.Max < updatePipelineWireVersion {
+			if server.MaxWireVersion < updatePipelineWireVersion {
 				conn.modifiersOnly.Store(true)
 				return
 			}
@@ -166,7 +164,7 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 	ctx := context.Background()
 
 	// connect
-	client, err := mongo.Connect(ctx, clientOps)
+	client, err := mongo.Connect(clientOps)
 	if err != nil {
 		return nil, fmt.Errorf("connect to %s failed: %v", BlockMongoUrlPassword(url, "***"), err)
 	}
@@ -349,7 +347,7 @@ func isIndexScanSkipError(err error) bool {
 	return false
 }
 
-func (conn *MongoCommunityConn) CurrentDate() primitive.Timestamp {
+func (conn *MongoCommunityConn) CurrentDate() bson.Timestamp {
 
 	res, _ := conn.Client.Database("admin").
 		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).Raw()
@@ -357,10 +355,10 @@ func (conn *MongoCommunityConn) CurrentDate() primitive.Timestamp {
 	t, i, ok := res.Lookup("operationTime").TimestampOK()
 	if !ok {
 		l.Logger.Warnf("Replica set operationTime not found, res[%v]", res)
-		return primitive.Timestamp{T: uint32(time.Now().Unix()), I: 0}
+		return bson.Timestamp{T: uint32(time.Now().Unix()), I: 0}
 	}
 
-	return primitive.Timestamp{T: t, I: i}
+	return bson.Timestamp{T: t, I: i}
 }
 
 func (conn *MongoCommunityConn) IsTimeSeriesCollection(dbName string, collName string) bool {

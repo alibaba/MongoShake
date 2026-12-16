@@ -6,8 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // legacyCheckpointDoc builds a document exactly as the mgo-based releases stored
@@ -15,7 +14,7 @@ import (
 // bson.MongoTimestamp (verified against release-v2.6.6-20220323), and mgo encodes
 // that as a BSON timestamp (0x11). A fixture that converts only ckpt is not a
 // faithful legacy document and hides half the bug.
-func legacyCheckpointDoc(ts primitive.Timestamp) bson.M {
+func legacyCheckpointDoc(ts bson.Timestamp) bson.M {
 	return bson.M{
 		"name":                             "rs0",
 		"ckpt":                             ts,
@@ -31,7 +30,7 @@ func legacyCheckpointDoc(ts primitive.Timestamp) bson.M {
 // exits at the incremental handover with "cannot decode timestamp into an integer
 // type" followed by "current ckpt context is empty".
 func TestCheckpointContextDecodesFullLegacyDocument(t *testing.T) {
-	ts := primitive.Timestamp{T: 1794476555, I: 11}
+	ts := bson.Timestamp{T: 1794476555, I: 11}
 	want := int64(ts.T)<<32 | int64(ts.I)
 
 	data, err := bson.Marshal(legacyCheckpointDoc(ts))
@@ -60,10 +59,10 @@ func TestCheckpointContextDecodesFullLegacyDocument(t *testing.T) {
 func TestCheckpointContextDecodesReportedDocument(t *testing.T) {
 	data, err := bson.Marshal(bson.M{
 		"name":                             "mgset-7435",
-		"ckpt":                             primitive.Timestamp{T: 1794564662, I: 1},
+		"ckpt":                             bson.Timestamp{T: 1794564662, I: 1},
 		"fetch_method":                     "oplog",
 		"oplog_disk_queue":                 "",
-		"oplog_disk_queue_apply_finish_ts": primitive.Timestamp{T: 0, I: 0},
+		"oplog_disk_queue_apply_finish_ts": bson.Timestamp{T: 0, I: 0},
 		"version":                          2,
 	})
 	require.NoError(t, err)
@@ -84,7 +83,7 @@ func TestCheckpointContextDecodesReportedDocument(t *testing.T) {
 // half-converted document (only one field still legacy) is handled too.
 func TestCheckpointContextDecodesEitherEncoding(t *testing.T) {
 	const want = int64(1794476555)<<32 | int64(11)
-	legacy := primitive.Timestamp{T: 1794476555, I: 11}
+	legacy := bson.Timestamp{T: 1794476555, I: 11}
 
 	cases := []struct {
 		desc     string
@@ -98,7 +97,7 @@ func TestCheckpointContextDecodesEitherEncoding(t *testing.T) {
 		{"only ckpt legacy", legacy, want, want, want},
 		{"only finish_ts legacy", want, legacy, want, want},
 		{"int32 ckpt", int32(42), int64(7), int64(42), int64(7)},
-		{"zero timestamp", primitive.Timestamp{T: 0, I: 1}, primitive.Timestamp{T: 0, I: 1}, 1, 1},
+		{"zero timestamp", bson.Timestamp{T: 0, I: 1}, bson.Timestamp{T: 0, I: 1}, 1, 1},
 	}
 	for _, c := range cases {
 		t.Run(c.desc, func(t *testing.T) {
@@ -165,7 +164,7 @@ func TestCheckpointContextMissingFields(t *testing.T) {
 func TestCheckpointContextRejectsUnusableValues(t *testing.T) {
 	for _, key := range []string{"ckpt", "oplog_disk_queue_apply_finish_ts"} {
 		t.Run(key, func(t *testing.T) {
-			doc := legacyCheckpointDoc(primitive.Timestamp{T: 1, I: 1})
+			doc := legacyCheckpointDoc(bson.Timestamp{T: 1, I: 1})
 			doc[key] = "not-a-timestamp"
 			data, err := bson.Marshal(doc)
 			require.NoError(t, err)

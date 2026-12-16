@@ -8,11 +8,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/x/mongo/driver/connstring"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -249,7 +248,7 @@ func TestOplogReaderFirstReadClampsFuturePosition(t *testing.T) {
 			}
 			continue
 		}
-		gotTs := utils.TimeStampToInt64(entry["ts"].(primitive.Timestamp))
+		gotTs := utils.TimeStampToInt64(entry["ts"].(bson.Timestamp))
 		if gotTs >= future {
 			t.Fatalf("delivered probe oplog ts %v is not below the future point %v", gotTs, future)
 		}
@@ -609,7 +608,7 @@ func TestFindFailureRetryKeepsConfirmedAnchor(t *testing.T) {
 	persistCount := 0
 	or.SetAnchorPersistHook(func(_, clamped int64) (AnchorPersistOutcome, error) { persistCount++; return PersistOK, nil })
 	failOnce := true
-	or.findOverride = func(ctx context.Context, q bson.M, opts *options.FindOptions) (*mongo.Cursor, error) {
+	or.findOverride = func(ctx context.Context, q bson.M, opts options.Lister[options.FindOptions]) (*mongo.Cursor, error) {
 		if failOnce {
 			failOnce = false
 			return nil, errors.New("injected Find failure")
@@ -649,7 +648,7 @@ func TestFindFailureRetryLaggingServingKeepsAnchor(t *testing.T) {
 	persistCount := 0
 	or.SetAnchorPersistHook(func(_, clamped int64) (AnchorPersistOutcome, error) { persistCount++; return PersistOK, nil })
 	failOnce := true
-	or.findOverride = func(ctx context.Context, q bson.M, opts *options.FindOptions) (*mongo.Cursor, error) {
+	or.findOverride = func(ctx context.Context, q bson.M, opts options.Lister[options.FindOptions]) (*mongo.Cursor, error) {
 		if failOnce {
 			failOnce = false
 			return nil, errors.New("injected Find failure")
