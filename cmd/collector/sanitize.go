@@ -613,7 +613,8 @@ func checkConnection() error {
 		!conf.Options.FullSyncExecutorDebug &&
 		!conf.Options.IncrSyncExecutorDebug {
 		for i, mongo := range conf.Options.TunnelAddress {
-			targetConn, err := utils.NewMongoCommunityConn(mongo, conf.Options.MongoConnectMode, true,
+			// Probe the target like the writer; standalone pins only the source connection.
+			targetConn, err := utils.NewMongoCommunityConn(mongo, utils.VarMongoConnectModePrimary, true,
 				utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.TunnelMongoSslRootCaFile)
 			if err != nil {
 				return fmt.Errorf("connect target tunnel mongodb[%v] failed[%v]",
