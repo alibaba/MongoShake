@@ -16,12 +16,9 @@ import (
 
 	log "github.com/golang/glog"
 	guid "github.com/google/uuid"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/bsoncodec"
-	"go.mongodb.org/mongo-driver/bson/bsonrw"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // Command-line flags
@@ -87,11 +84,11 @@ func (v1 Version) GTE(v2 Version) bool {
 }
 
 type ShardedCollSpec struct {
-	ObjectId string            `bson:"_id"`
-	Dropped  bool              `bson:"dropped"`
-	ShardKey bson.D            `bson:"key"`
-	Unique   bool              `bson:"unique"`
-	UUID     *primitive.Binary `bson:"uuid"`
+	ObjectId string       `bson:"_id"`
+	Dropped  bool         `bson:"dropped"`
+	ShardKey bson.D       `bson:"key"`
+	Unique   bool         `bson:"unique"`
+	UUID     *bson.Binary `bson:"uuid"`
 }
 
 type ShardedCollSpec1 struct {
@@ -103,25 +100,25 @@ type ShardedCollSpec1 struct {
 }
 
 type ChunkDoc struct {
-	ObjectID     primitive.ObjectID  `bson:"_id"`
-	Lastmod      primitive.Timestamp `bson:"lastmod"`
-	LastmodEpoch primitive.ObjectID  `bson:"lastmodEpoch"`
-	Ns           string              `bson:"ns"`
-	Min          bson.D              `bson:"min"`
-	Max          bson.D              `bson:"max"`
-	Shard        string              `bson:"shard"`
-	History      []bson.M            `bson:"history"`
+	ObjectID     bson.ObjectID  `bson:"_id"`
+	Lastmod      bson.Timestamp `bson:"lastmod"`
+	LastmodEpoch bson.ObjectID  `bson:"lastmodEpoch"`
+	Ns           string         `bson:"ns"`
+	Min          bson.D         `bson:"min"`
+	Max          bson.D         `bson:"max"`
+	Shard        string         `bson:"shard"`
+	History      []bson.M       `bson:"history"`
 }
 
 func GetMongoClient(uri string) (*mongo.Client, error) {
 	// set encoder/decoder for registry
-	mongoRegistry.RegisterTypeEncoder(tUUID, bsoncodec.ValueEncoderFunc(uuidEncodeValue))
-	mongoRegistry.RegisterTypeDecoder(tUUID, bsoncodec.ValueDecoderFunc(uuidDecodeValue))
+	mongoRegistry.RegisterTypeEncoder(tUUID, bson.ValueEncoderFunc(uuidEncodeValue))
+	mongoRegistry.RegisterTypeDecoder(tUUID, bson.ValueDecoderFunc(uuidDecodeValue))
 	// Set client options
 	clientOptions := options.Client().ApplyURI(uri).SetRegistry(mongoRegistry)
 
 	// Connect to MongoDB
-	client, err := mongo.Connect(context.TODO(), clientOptions)
+	client, err := mongo.Connect(clientOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +246,7 @@ func preCheck(src *mongo.Client, dst *mongo.Client) (Version, Version, error) {
 }
 
 // getShardKeyAndUuid return shard key, type(range/hashed) and uuid if exists
-func getShardKeyAndUuid(client *mongo.Client, dbName, collName string) (bson.D, string, bool, *primitive.Binary, error) {
+func getShardKeyAndUuid(client *mongo.Client, dbName, collName string) (bson.D, string, bool, *bson.Binary, error) {
 	collection := client.Database(DbConfig).Collection(CollCollections)
 	filter := bson.D{{Key: "_id", Value: dbName + "." + collName}}
 
@@ -447,13 +444,13 @@ func moveChunkIfNeeded(dstC *mongo.Client, dbName, collName string, hasHashed bo
 func haveMinMaxKey(min, max bson.D) (bool, bool) {
 	haveMin, haveMax := false, false
 	for _, v := range min {
-		if _, ok := v.Value.(primitive.MinKey); ok {
+		if _, ok := v.Value.(bson.MinKey); ok {
 			haveMin = true
 			break
 		}
 	}
 	for _, v := range max {
-		if _, ok := v.Value.(primitive.MaxKey); ok {
+		if _, ok := v.Value.(bson.MaxKey); ok {
 			haveMax = true
 			break
 		}
@@ -463,7 +460,7 @@ func haveMinMaxKey(min, max bson.D) (bool, bool) {
 
 // preSharingForRange does the pre-sharing work for range sharding
 func preSharingForRange(srcC, dstC *mongo.Client, dbName, collName string, shardKey bson.D,
-	unique bool, uuid *primitive.Binary, chunkNum int64) error {
+	unique bool, uuid *bson.Binary, chunkNum int64) error {
 	// run 'enableSharding' and 'shardCollection'
 	if SrcV.GTE(Version600) {
 		cmd := bson.D{{Key: "enableSharding", Value: dbName}}
@@ -580,7 +577,7 @@ func preSharingForRange(srcC, dstC *mongo.Client, dbName, collName string, shard
 
 // preShardingForHashed does the pre-sharding work for hashed sharding
 func preShardingForHashed(srcC, dstC *mongo.Client, dbName, collName string, shardKey bson.D,
-	unique bool, uuid *primitive.Binary, chunkNum int64) error {
+	unique bool, uuid *bson.Binary, chunkNum int64) error {
 	// simple use 'shardCollection' with 'numInitialChunks' option,
 	// but only when the hashed index key is the prefix of shard key
 	if shardKey[0].Value == "hashed" {
@@ -622,7 +619,7 @@ func preShardingForHashed(srcC, dstC *mongo.Client, dbName, collName string, sha
 }
 
 // countChunks count the number of chunks for specified sharded collection, support all db versions
-func countChunks(c *mongo.Client, dbName, collName string, uuid *primitive.Binary, dbVersion Version) (int64, error) {
+func countChunks(c *mongo.Client, dbName, collName string, uuid *bson.Binary, dbVersion Version) (int64, error) {
 	var filter bson.D
 	// should use 'uuid' if version > 5.0.0, otherwise use 'ns'
 	if dbVersion.GTE(Version500) {
@@ -827,17 +824,17 @@ var (
 	mongoRegistry = bson.NewRegistry()
 )
 
-func uuidEncodeValue(ec bsoncodec.EncodeContext, vw bsonrw.ValueWriter, val reflect.Value) error {
+func uuidEncodeValue(ec bson.EncodeContext, vw bson.ValueWriter, val reflect.Value) error {
 	if !val.IsValid() || val.Type() != tUUID {
-		return bsoncodec.ValueEncoderError{Name: "uuidEncodeValue", Types: []reflect.Type{tUUID}, Received: val}
+		return bson.ValueEncoderError{Name: "uuidEncodeValue", Types: []reflect.Type{tUUID}, Received: val}
 	}
 	b := val.Interface().(guid.UUID)
 	return vw.WriteBinaryWithSubtype(b[:], uuidSubtype)
 }
 
-func uuidDecodeValue(dc bsoncodec.DecodeContext, vr bsonrw.ValueReader, val reflect.Value) error {
+func uuidDecodeValue(dc bson.DecodeContext, vr bson.ValueReader, val reflect.Value) error {
 	if !val.CanSet() || val.Type() != tUUID {
-		return bsoncodec.ValueDecoderError{Name: "uuidDecodeValue", Types: []reflect.Type{tUUID}, Received: val}
+		return bson.ValueDecoderError{Name: "uuidDecodeValue", Types: []reflect.Type{tUUID}, Received: val}
 	}
 
 	var data []byte
