@@ -52,7 +52,7 @@ func (ms *MongoSource) String() string {
 func GetDBVersion(conn *MongoCommunityConn) (string, error) {
 
 	res, err := conn.Client.Database("admin").
-		RunCommand(conn.ctx, bson.D{{"buildInfo", 1}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"buildInfo", 1}}).Raw()
 	if err != nil {
 		return "", err
 	}
