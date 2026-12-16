@@ -8,11 +8,10 @@ import (
 	"os"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -33,7 +32,7 @@ const (
 // become or lost master status notifier
 var MasterPromotionNotifier chan bool
 
-var electionObjectId primitive.ObjectID
+var electionObjectId bson.ObjectID
 var master bool
 
 func init() {
@@ -60,15 +59,15 @@ func AlwaysMaster() {
 	master = true
 }
 
-func UseElectionObjectId(electionId primitive.ObjectID) {
+func UseElectionObjectId(electionId bson.ObjectID) {
 	electionObjectId = electionId
 }
 
 type ElectionEntry struct {
-	ObjectId  primitive.ObjectID `bson:"_id"`
-	PID       int                `bson:"pid"`
-	Host      string             `bson:"host"`
-	Heartbeat int64              `bson:"heartbeat"`
+	ObjectId  bson.ObjectID `bson:"_id"`
+	PID       int           `bson:"pid"`
+	Host      string        `bson:"host"`
+	Heartbeat int64         `bson:"heartbeat"`
 }
 
 const (
@@ -224,12 +223,8 @@ func makeSessionWithContext(ctx context.Context, uri string) (*utils.MongoCommun
 		}
 		opts.SetTLSConfig(tlsCfg)
 	}
-	client, err := mongo.NewClient(opts)
+	client, err := mongo.Connect(opts)
 	if err != nil {
-		return nil, err
-	}
-	if err := client.Connect(ctx); err != nil {
-		_ = client.Disconnect(context.Background())
 		return nil, err
 	}
 	if err := client.Ping(ctx, readpref.Primary()); err != nil {

@@ -4,19 +4,18 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestViewlessUnitCodec(t *testing.T) {
-	ui := primitive.Binary{Subtype: 4, Data: []byte{1, 2, 3, 4}}
+	ui := bson.Binary{Subtype: 4, Data: []byte{1, 2, 3, 4}}
 	raw, err := bson.Marshal(bson.D{
-		{Key: "ts", Value: primitive.Timestamp{T: 1700000000, I: 1}},
+		{Key: "ts", Value: bson.Timestamp{T: 1700000000, I: 1}},
 		{Key: "v", Value: 2},
 		{Key: "op", Value: "u"},
 		{Key: "ns", Value: "db.ts"},
 		{Key: "ui", Value: ui},
-		{Key: "o", Value: bson.D{{Key: "$v", Value: int32(2)}, {Key: "diff", Value: bson.D{{Key: "sdata", Value: bson.D{{Key: "b", Value: bson.D{{Key: "x", Value: bson.D{{Key: "o", Value: int32(1)}, {Key: "d", Value: primitive.Binary{Data: []byte{1}}}}}}}}}}}}},
+		{Key: "o", Value: bson.D{{Key: "$v", Value: int32(2)}, {Key: "diff", Value: bson.D{{Key: "sdata", Value: bson.D{{Key: "b", Value: bson.D{{Key: "x", Value: bson.D{{Key: "o", Value: int32(1)}, {Key: "d", Value: bson.Binary{Data: []byte{1}}}}}}}}}}}}},
 		{Key: "o2", Value: bson.D{{Key: "_id", Value: "bucket1"}}},
 		{Key: "isTimeseries", Value: true},
 		{Key: "b", Value: true},
@@ -69,7 +68,7 @@ func TestViewlessUnitCodec(t *testing.T) {
 
 	// GatherApplyOps must keep isTimeseries in inner ops.
 	inner := &PartialLog{ParsedLog: ParsedLog{
-		Timestamp:    primitive.Timestamp{T: 100, I: 5},
+		Timestamp:    bson.Timestamp{T: 100, I: 5},
 		Operation:    "u",
 		Namespace:    "db.ts",
 		Object:       bson.D{{Key: "$v", Value: int32(2)}},
@@ -90,7 +89,7 @@ func TestViewlessUnitCodec(t *testing.T) {
 	// ExtractInnerOps (transaction/non-txn applyOps unpack) preserves isTimeseries,
 	// o2 and ui.
 	txnRaw, err := bson.Marshal(bson.D{
-		{Key: "ts", Value: primitive.Timestamp{T: 200, I: 3}},
+		{Key: "ts", Value: bson.Timestamp{T: 200, I: 3}},
 		{Key: "t", Value: int64(1)},
 		{Key: "v", Value: 2},
 		{Key: "op", Value: "c"},
@@ -117,7 +116,7 @@ func TestViewlessUnitCodec(t *testing.T) {
 	// An outer flagged applyOps with unmarked inner ops must propagate the
 	// viewless-target requirement without blindly setting IsTimeseries.
 	outerFlaggedRaw, err := bson.Marshal(bson.D{
-		{Key: "ts", Value: primitive.Timestamp{T: 300, I: 2}},
+		{Key: "ts", Value: bson.Timestamp{T: 300, I: 2}},
 		{Key: "v", Value: 2},
 		{Key: "op", Value: "c"},
 		{Key: "ns", Value: "admin.$cmd"},
@@ -140,7 +139,7 @@ func TestViewlessUnitCodec(t *testing.T) {
 
 func TestDumpOmitEmpty(t *testing.T) {
 	pl := &PartialLog{ParsedLog: ParsedLog{
-		Timestamp: primitive.Timestamp{T: 1, I: 1},
+		Timestamp: bson.Timestamp{T: 1, I: 1},
 		Version:   2,
 		Operation: "c",
 		Namespace: "db.$cmd",

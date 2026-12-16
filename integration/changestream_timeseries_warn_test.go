@@ -36,9 +36,9 @@ import (
 	"testing"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -111,7 +111,7 @@ func TestChangeStreamWarnsOnTimeSeries(t *testing.T) {
 	tgtURL := csEnvOr("MSHAKE_TGT_URL", "mongodb://127.0.0.1:27019")
 
 	ctx := context.Background()
-	src, err := mongo.Connect(ctx, options.Client().ApplyURI(srcURL))
+	src, err := mongo.Connect(options.Client().ApplyURI(srcURL))
 	if err != nil {
 		t.Skipf("no source mongodb at %s: %v", srcURL, err)
 	}

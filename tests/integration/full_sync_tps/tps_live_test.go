@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // TestFullSyncTPSLive uses dedicated local source/target servers, never the
@@ -35,9 +35,7 @@ func TestFullSyncTPSLive(t *testing.T) {
 		require.Contains(t, []string{"localhost", "127.0.0.1", "::1"}, u.Hostname())
 	}
 	require.NotEqual(t, srcURI, dstURI)
-	connectCtx, cancelConnect := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancelConnect()
-	src, e := mongo.Connect(connectCtx, options.Client().ApplyURI(srcURI))
+	src, e := mongo.Connect(options.Client().ApplyURI(srcURI))
 	require.NoError(t, e)
 	disconnect := func(client *mongo.Client) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -45,7 +43,7 @@ func TestFullSyncTPSLive(t *testing.T) {
 		require.NoError(t, client.Disconnect(ctx))
 	}
 	defer disconnect(src)
-	dst, e := mongo.Connect(connectCtx, options.Client().ApplyURI(dstURI))
+	dst, e := mongo.Connect(options.Client().ApplyURI(dstURI))
 	require.NoError(t, e)
 	defer disconnect(dst)
 	out := os.Getenv("MONGOSHAKE_FULL_TPS_OUTPUT")

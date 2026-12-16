@@ -42,10 +42,9 @@ import (
 	"testing"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -168,7 +167,7 @@ func oplogInsertTs(t *testing.T, src *mongo.Client, db, coll string, id interfac
 			options.FindOne().SetSort(bson.D{{Key: "$natural", Value: -1}}),
 		).Decode(&doc)
 		if err == nil {
-			if ts, ok := doc["ts"].(primitive.Timestamp); ok {
+			if ts, ok := doc["ts"].(bson.Timestamp); ok {
 				return packed(ts)
 			}
 		}

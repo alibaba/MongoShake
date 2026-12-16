@@ -5,8 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // recordingCheckpointOperation captures the last inserted context so tests can
@@ -55,7 +54,7 @@ func TestCheckpointContextFullFinishTsRoundTrip(t *testing.T) {
 // A checkpoint written by a release without #1047 has no full_finish_ts field.
 // It must decode to the zero value (window optimization disabled), not error.
 func TestCheckpointContextLegacyDocWithoutFullFinishTs(t *testing.T) {
-	ts := primitive.Timestamp{T: 1794476555, I: 11}
+	ts := bson.Timestamp{T: 1794476555, I: 11}
 	data, err := bson.Marshal(legacyCheckpointDoc(ts))
 	require.NoError(t, err)
 

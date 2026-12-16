@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -95,7 +95,7 @@ func TestDocumentReaderFieldExclusion(t *testing.T) {
 	assert.NotNil(t, doc)
 
 	var got bson.M
-	assert.NoError(t, bson.Unmarshal(doc, &got))
+	assert.NoError(t, utils.UnmarshalBSON(doc, &got))
 	assert.Equal(t, int32(1), got["_id"])
 	assert.Equal(t, int32(10), got["a"]) // non-blacklisted scalar kept
 	_, hasBig := got["big"]
