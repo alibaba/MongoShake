@@ -1,0 +1,1 @@
+{"ts":{"$timestamp":{"t":1700000000,"i":7}},"t":null,"v":{"$numberInt":"2"},"op":"i","ns":"db.coll","o":{"_id":{"$numberInt":"1"},"x":"hello"},"o2":null}
