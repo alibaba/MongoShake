@@ -46,10 +46,9 @@ import (
 	"time"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -244,7 +243,7 @@ func tlsItDial(t *testing.T, uri string, certs tlsItCerts, clientPEM string) *mo
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	opts := options.Client().ApplyURI(uri).SetTLSConfig(tlsItTLSConfig(t, certs, clientPEM))
-	client, err := mongo.Connect(ctx, opts)
+	client, err := mongo.Connect(opts)
 	if err != nil {
 		t.Fatalf("connect %s: %v", uri, err)
 	}
@@ -263,7 +262,7 @@ func tlsItWaitReachable(t *testing.T, port int, certs tlsItCerts, clientPEM stri
 	var last error
 	for time.Now().Before(deadline) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		client, err := mongo.Connect(ctx,
+		client, err := mongo.Connect(
 			options.Client().ApplyURI(uri).SetTLSConfig(tlsItTLSConfig(t, certs, clientPEM)))
 		if err == nil {
 			err = client.Database("admin").RunCommand(ctx, bson.D{{"hello", 1}}).Err()
@@ -410,7 +409,7 @@ func tlsItWriteCollectorConf(t *testing.T, logDir string, certs tlsItCerts, incl
 		"checkpoint.interval":                           "1000",
 		"checkpoint.start_position":                     time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		"master_quorum":                                 fmt.Sprint(masterQuorum),
-		"master_quorum.election_id":                     primitive.NewObjectID().Hex(),
+		"master_quorum.election_id":                     bson.NewObjectID().Hex(),
 		"filter.namespace.white":                        tlsItDB + "." + tlsItColl,
 		"full_sync.http_port":                           "19410",
 		"incr_sync.http_port":                           "19411",
@@ -469,7 +468,7 @@ func tlsItWaitDocCount(t *testing.T, p *collectorProc, client *mongo.Client, db,
 func tlsItOplogTs(t *testing.T, src *mongo.Client, id interface{}) int64 {
 	t.Helper()
 	var rec struct {
-		Ts primitive.Timestamp `bson:"ts"`
+		Ts bson.Timestamp `bson:"ts"`
 	}
 	opts := options.FindOne().SetSort(bson.D{{Key: "$natural", Value: -1}})
 	err := src.Database("local").Collection("oplog.rs").FindOne(context.Background(),

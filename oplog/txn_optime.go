@@ -2,17 +2,16 @@ package oplog
 
 import (
 	"fmt"
-
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // TimestampGreaterThan returns true if lhs comes after rhs, false otherwise.
-func TimestampGreaterThan(lhs, rhs primitive.Timestamp) bool {
+func TimestampGreaterThan(lhs, rhs bson.Timestamp) bool {
 	return lhs.T > rhs.T || lhs.T == rhs.T && lhs.I > rhs.I
 }
 
 // TimestampLessThan returns true if lhs comes before rhs, false otherwise.
-func TimestampLessThan(lhs, rhs primitive.Timestamp) bool {
+func TimestampLessThan(lhs, rhs bson.Timestamp) bool {
 	return lhs.T < rhs.T || lhs.T == rhs.T && lhs.I < rhs.I
 }
 
@@ -21,9 +20,9 @@ func TimestampLessThan(lhs, rhs primitive.Timestamp) bool {
 // The hash is set uniquely up until (and including) version 4.0, but is set
 // to zero in version 4.2+ with plans to remove it soon (see SERVER-36334).
 type TxnOpTime struct {
-	Timestamp primitive.Timestamp `json:"timestamp"`
-	Term      *int64              `json:"term"`
-	Hash      *int64              `json:"hash"`
+	Timestamp bson.Timestamp `json:"timestamp"`
+	Term      *int64         `json:"term"`
+	Hash      *int64         `json:"hash"`
 }
 
 // GetTxnOpTimeFromOplogEntry returns an TxnOpTime struct from the relevant fields in an ParsedLog struct.

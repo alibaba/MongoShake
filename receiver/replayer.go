@@ -1,7 +1,7 @@
 package replayer
 
 import (
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 	module "github.com/alibaba/MongoShake/v2/modules"

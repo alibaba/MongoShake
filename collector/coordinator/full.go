@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/docsyncer"

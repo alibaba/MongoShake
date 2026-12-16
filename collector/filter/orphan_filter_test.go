@@ -5,8 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/sharding"
 )
@@ -121,7 +120,7 @@ func TestOrphanFilter_HashedAllTypes(t *testing.T) {
 		name string
 		val  interface{}
 	}{
-		{"ObjectID", primitive.NewObjectID()},
+		{"ObjectID", bson.NewObjectID()},
 		{"string", "hello-orphan"},
 		{"int64", int64(1234567890)},
 		{"int", 42},
@@ -129,8 +128,8 @@ func TestOrphanFilter_HashedAllTypes(t *testing.T) {
 		{"float64", 3.14},
 		{"bool/true", true},
 		{"bool/false", false},
-		{"DateTime", primitive.DateTime(1715000000000)},
-		{"Timestamp", primitive.Timestamp{T: 1715000000, I: 7}},
+		{"DateTime", bson.DateTime(1715000000000)},
+		{"Timestamp", bson.Timestamp{T: 1715000000, I: 7}},
 		// nil shard-key values are exercised separately in
 		// TestComputeHash_NullKey because OrphanFilter.Filter itself
 		// can't distinguish "missing field" from "field with value
@@ -155,7 +154,7 @@ func TestOrphanFilter_HashedAllTypes(t *testing.T) {
 // collapse via float64 (was TestOrphanFilter_HashedPrecisionBug, now
 // fixed by introducing BsonTypeInt64).
 func TestOrphanFilter_HashedTightChunk(t *testing.T) {
-	oid := primitive.NewObjectID()
+	oid := bson.NewObjectID()
 	hashed := ComputeHash(oid)
 
 	in := mkRange(t, &sharding.ShardCollection{
@@ -185,7 +184,7 @@ func TestOrphanFilter_HashedNoChunks(t *testing.T) {
 		Chunks: nil,
 	})
 	f := NewOrphanFilter("rs0", cm)
-	assert.True(t, f.Filter(bson.D{{"k", primitive.NewObjectID()}}, testNs))
+	assert.True(t, f.Filter(bson.D{{"k", bson.NewObjectID()}}, testNs))
 }
 
 // Regression guard: hashed-shard chunk bounds at the extremes of int64
@@ -240,7 +239,7 @@ func TestOrphanFilter_HashedUnsupportedTypePanics(t *testing.T) {
 			t.Fatal("expected ComputeHash to panic on unsupported type, got no panic")
 		}
 	}()
-	ComputeHash(primitive.Decimal128{}) // not in the switch, must panic
+	ComputeHash(bson.Decimal128{}) // not in the switch, must panic
 }
 
 // getBsonType must recognise primitive.MinKey / primitive.MaxKey as they come
@@ -253,9 +252,9 @@ func TestGetBsonType_PrimitiveMinMaxKey(t *testing.T) {
 		X interface{} `bson:"x"`
 	}
 	// Encode MinKey, then decode — the round-tripped value is primitive.MinKey{}.
-	minDoc, err := bson.Marshal(bson.D{{"x", primitive.MinKey{}}})
+	minDoc, err := bson.Marshal(bson.D{{"x", bson.MinKey{}}})
 	assert.NoError(t, err)
-	maxDoc, err := bson.Marshal(bson.D{{"x", primitive.MaxKey{}}})
+	maxDoc, err := bson.Marshal(bson.D{{"x", bson.MaxKey{}}})
 	assert.NoError(t, err)
 
 	var minResult, maxResult chunkBound
@@ -335,9 +334,9 @@ func TestOrphanFilter_CompoundHashed_HashedFirst(t *testing.T) {
 // without panicking.
 func TestOrphanFilter_RangeObjectID(t *testing.T) {
 	// Construct 3 ObjectIDs with known ordering (lexicographic on bytes).
-	oid1 := primitive.ObjectID{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}
-	oid2 := primitive.ObjectID{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05}
-	oid3 := primitive.ObjectID{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a}
+	oid1 := bson.ObjectID{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}
+	oid2 := bson.ObjectID{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05}
+	oid3 := bson.ObjectID{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a}
 
 	cm := mkRange(t, &sharding.ShardCollection{
 		Keys: []string{"_id"}, ShardTypes: []string{sharding.RangedShard},
@@ -347,12 +346,12 @@ func TestOrphanFilter_RangeObjectID(t *testing.T) {
 	})
 	f := NewOrphanFilter("rs0", cm)
 
-	oidBefore := primitive.ObjectID{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
-	oidAfter := primitive.ObjectID{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f}
+	oidBefore := bson.ObjectID{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
+	oidAfter := bson.ObjectID{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f}
 
 	cases := []struct {
 		name   string
-		id     primitive.ObjectID
+		id     bson.ObjectID
 		orphan bool
 	}{
 		{"before chunk min", oidBefore, true},
@@ -370,8 +369,8 @@ func TestOrphanFilter_RangeObjectID(t *testing.T) {
 
 // Ranged shard key = DateTime: verify chunkLt/Gt/Equal handle BsonTypeDate.
 func TestOrphanFilter_RangeDateTime(t *testing.T) {
-	min := primitive.DateTime(1000000)
-	max := primitive.DateTime(2000000)
+	min := bson.DateTime(1000000)
+	max := bson.DateTime(2000000)
 
 	cm := mkRange(t, &sharding.ShardCollection{
 		Keys: []string{"ts"}, ShardTypes: []string{sharding.RangedShard},
@@ -381,15 +380,15 @@ func TestOrphanFilter_RangeDateTime(t *testing.T) {
 	})
 	f := NewOrphanFilter("rs0", cm)
 
-	assert.True(t, f.Filter(bson.D{{"ts", primitive.DateTime(500000)}}, testNs), "before min")
-	assert.False(t, f.Filter(bson.D{{"ts", primitive.DateTime(1500000)}}, testNs), "in range")
-	assert.True(t, f.Filter(bson.D{{"ts", primitive.DateTime(2000000)}}, testNs), "at max (exclusive)")
+	assert.True(t, f.Filter(bson.D{{"ts", bson.DateTime(500000)}}, testNs), "before min")
+	assert.False(t, f.Filter(bson.D{{"ts", bson.DateTime(1500000)}}, testNs), "in range")
+	assert.True(t, f.Filter(bson.D{{"ts", bson.DateTime(2000000)}}, testNs), "at max (exclusive)")
 }
 
 // Ranged shard key = Timestamp: verify chunkLt/Gt/Equal handle BsonTypeTstamp.
 func TestOrphanFilter_RangeTimestamp(t *testing.T) {
-	min := primitive.Timestamp{T: 100, I: 0}
-	max := primitive.Timestamp{T: 200, I: 0}
+	min := bson.Timestamp{T: 100, I: 0}
+	max := bson.Timestamp{T: 200, I: 0}
 
 	cm := mkRange(t, &sharding.ShardCollection{
 		Keys: []string{"ts"}, ShardTypes: []string{sharding.RangedShard},
@@ -399,19 +398,19 @@ func TestOrphanFilter_RangeTimestamp(t *testing.T) {
 	})
 	f := NewOrphanFilter("rs0", cm)
 
-	assert.True(t, f.Filter(bson.D{{"ts", primitive.Timestamp{T: 50, I: 0}}}, testNs), "before min")
-	assert.False(t, f.Filter(bson.D{{"ts", primitive.Timestamp{T: 150, I: 0}}}, testNs), "in range")
-	assert.True(t, f.Filter(bson.D{{"ts", primitive.Timestamp{T: 200, I: 0}}}, testNs), "at max (exclusive)")
+	assert.True(t, f.Filter(bson.D{{"ts", bson.Timestamp{T: 50, I: 0}}}, testNs), "before min")
+	assert.False(t, f.Filter(bson.D{{"ts", bson.Timestamp{T: 150, I: 0}}}, testNs), "in range")
+	assert.True(t, f.Filter(bson.D{{"ts", bson.Timestamp{T: 200, I: 0}}}, testNs), "at max (exclusive)")
 	// T equal, I decides order
-	assert.False(t, f.Filter(bson.D{{"ts", primitive.Timestamp{T: 100, I: 5}}}, testNs), "T==min.T, I>min.I → in range")
+	assert.False(t, f.Filter(bson.D{{"ts", bson.Timestamp{T: 100, I: 5}}}, testNs), "T==min.T, I>min.I → in range")
 }
 
 // Timestamp chunk spanning T = 0x7fffffff → 0x80000000: the packed uint64
 // must not overflow into negative int64, otherwise the ordering reverses
 // and docs after 2038-01-19 are misclassified.
 func TestOrphanFilter_RangeTimestamp_Uint64Overflow(t *testing.T) {
-	min := primitive.Timestamp{T: 0x7fffffff, I: 0}
-	max := primitive.Timestamp{T: 0x80000001, I: 0}
+	min := bson.Timestamp{T: 0x7fffffff, I: 0}
+	max := bson.Timestamp{T: 0x80000001, I: 0}
 
 	cm := mkRange(t, &sharding.ShardCollection{
 		Keys: []string{"ts"}, ShardTypes: []string{sharding.RangedShard},
@@ -421,11 +420,11 @@ func TestOrphanFilter_RangeTimestamp_Uint64Overflow(t *testing.T) {
 	})
 	f := NewOrphanFilter("rs0", cm)
 
-	assert.False(t, f.Filter(bson.D{{"ts", primitive.Timestamp{T: 0x80000000, I: 0}}}, testNs),
+	assert.False(t, f.Filter(bson.D{{"ts", bson.Timestamp{T: 0x80000000, I: 0}}}, testNs),
 		"T=0x80000000 is between 0x7fffffff and 0x80000001 — must be in range, not orphan")
-	assert.True(t, f.Filter(bson.D{{"ts", primitive.Timestamp{T: 0x7ffffffe, I: 0}}}, testNs),
+	assert.True(t, f.Filter(bson.D{{"ts", bson.Timestamp{T: 0x7ffffffe, I: 0}}}, testNs),
 		"below min — orphan")
-	assert.True(t, f.Filter(bson.D{{"ts", primitive.Timestamp{T: 0x80000001, I: 0}}}, testNs),
+	assert.True(t, f.Filter(bson.D{{"ts", bson.Timestamp{T: 0x80000001, I: 0}}}, testNs),
 		"at max (exclusive) — orphan")
 }
 
@@ -436,8 +435,8 @@ func TestOrphanFilter_RangeWithBsonMinMaxKey(t *testing.T) {
 	cm := mkRange(t, &sharding.ShardCollection{
 		Keys: []string{"x"}, ShardTypes: []string{sharding.RangedShard},
 		Chunks: []*sharding.ChunkRange{
-			{Mins: []interface{}{primitive.MinKey{}}, Maxs: []interface{}{50}},
-			{Mins: []interface{}{50}, Maxs: []interface{}{primitive.MaxKey{}}},
+			{Mins: []interface{}{bson.MinKey{}}, Maxs: []interface{}{50}},
+			{Mins: []interface{}{50}, Maxs: []interface{}{bson.MaxKey{}}},
 		},
 	})
 	f := NewOrphanFilter("rs0", cm)

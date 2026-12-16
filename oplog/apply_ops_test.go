@@ -5,8 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestNormalizeApplyOps(t *testing.T) {
@@ -73,7 +72,7 @@ func TestNormalizeApplyOps(t *testing.T) {
 		fmt.Printf("TestNormalizeApplyOps case %d.\n", nr)
 		nr++
 
-		ops, err := NormalizeApplyOps(newApplyOpsLog(primitive.A{expected[0]}))
+		ops, err := NormalizeApplyOps(newApplyOpsLog(bson.A{expected[0]}))
 		assert.NoError(t, err, "should be equal")
 		assert.Equal(t, expected, ops, "should be equal")
 	}

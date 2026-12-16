@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
@@ -79,7 +79,7 @@ func buildRawCreateIndexesCommand(coll string, indexes []bson.D) bson.D {
 func runRawWriteCommandResult(conn *utils.MongoCommunityConn, db string, cmd bson.D,
 	ctxDesc string, metadata ...bson.E) (bson.Raw, error) {
 	full := withWriteConcern(withCommandMetadata(cmd, metadata...))
-	raw, err := conn.Client.Database(db).RunCommand(context.Background(), full).DecodeBytes()
+	raw, err := conn.Client.Database(db).RunCommand(context.Background(), full).Raw()
 	if err != nil {
 		l.Logger.Warnf("rawData command failed on %s.%s (%s): %v", db, cmd[0].Key, ctxDesc, err)
 		return nil, classifyTargetError(err)
@@ -233,7 +233,7 @@ func rawCreateIndexes(conn *utils.MongoCommunityConn, db, coll string, indexes [
 }
 
 func rawFindOne(conn *utils.MongoCommunityConn, db, coll string, filter bson.D) (bson.D, bool, error) {
-	res, err := conn.Client.Database(db).RunCommand(context.Background(), buildRawFindCommand(coll, filter)).DecodeBytes()
+	res, err := conn.Client.Database(db).RunCommand(context.Background(), buildRawFindCommand(coll, filter)).Raw()
 	if err != nil {
 		return nil, false, classifyTargetError(err)
 	}

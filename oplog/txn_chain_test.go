@@ -4,8 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func chainTestEntry(t *testing.T, inc uint32, prev uint32, phase string, data bool) *GenericOplog {
@@ -22,16 +21,16 @@ func chainTestEntry(t *testing.T, inc uint32, prev uint32, phase string, data bo
 	case "commitTransaction", "abortTransaction":
 		cmd = bson.D{{Key: phase, Value: 1}}
 	}
-	previous, previousTerm := primitive.Timestamp{}, int64(-1)
+	previous, previousTerm := bson.Timestamp{}, int64(-1)
 	if prev != 0 {
-		previous = primitive.Timestamp{T: 100, I: prev}
+		previous = bson.Timestamp{T: 100, I: prev}
 		previousTerm = 8
 	}
 	rawPrev, err := bson.Marshal(bson.D{{Key: "ts", Value: previous}, {Key: "t", Value: previousTerm}})
 	require.NoError(t, err)
-	lsid, err := bson.Marshal(bson.D{{Key: "id", Value: primitive.Binary{Subtype: 4, Data: make([]byte, 16)}}})
+	lsid, err := bson.Marshal(bson.D{{Key: "id", Value: bson.Binary{Subtype: 4, Data: make([]byte, 16)}}})
 	require.NoError(t, err)
-	return &GenericOplog{Parsed: &PartialLog{ParsedLog: ParsedLog{Timestamp: primitive.Timestamp{T: 100, I: inc}, Term: &term,
+	return &GenericOplog{Parsed: &PartialLog{ParsedLog: ParsedLog{Timestamp: bson.Timestamp{T: 100, I: inc}, Term: &term,
 		Namespace: "admin.$cmd", Operation: "c", LSID: lsid, TxnNumber: &txn, PrevOpTime: rawPrev, Object: cmd,
 	}}}
 }

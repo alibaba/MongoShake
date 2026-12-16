@@ -5,8 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/collector/filter"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -30,7 +29,7 @@ func TestViewlessUnitBatcherExitWindow(t *testing.T) {
 
 	assert.True(t, batcher.inReplayTimeWindow(utils.TimeToTimestamp(150)))
 	assert.True(t, batcher.inReplayTimeWindow(exitTs), "entry at exit point is in window")
-	assert.False(t, batcher.inReplayTimeWindow(primitive.Timestamp{T: 200, I: 1}),
+	assert.False(t, batcher.inReplayTimeWindow(bson.Timestamp{T: 200, I: 1}),
 		"extra entry beyond exit point must be out of window")
 	assert.False(t, batcher.inReplayTimeWindow(utils.TimeToTimestamp(250)))
 
@@ -53,7 +52,7 @@ func TestViewlessUnitBatcherExitWindow(t *testing.T) {
 func TestViewlessUnitBatcherVectoredApplyOps(t *testing.T) {
 	syncer := mockSyncer()
 	const baseT, baseI = 100, 5
-	baseTs := primitive.Timestamp{T: baseT, I: baseI}
+	baseTs := bson.Timestamp{T: baseT, I: baseI}
 	filterList := filter.OplogFilterChain{new(filter.AutologousFilter)}
 	batcher := NewBatcher(syncer, filterList, viewlessNoopHandler{}, []*Worker{new(Worker), new(Worker), new(Worker)})
 	batcher.batchGroup = make([][]*oplog.GenericOplog, 3)
@@ -72,7 +71,7 @@ func TestViewlessUnitBatcherVectoredApplyOps(t *testing.T) {
 	}}}
 	batcher.processMergeBatch([]*oplog.GenericOplog{outer})
 	total := 0
-	idByTs := map[primitive.Timestamp]int{}
+	idByTs := map[bson.Timestamp]int{}
 	for _, g := range batcher.batchGroup {
 		for _, op := range g {
 			total++
@@ -81,13 +80,13 @@ func TestViewlessUnitBatcherVectoredApplyOps(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 3, total, "all inner ops of vectored applyOps must be replayed")
-	assert.Equal(t, 2, idByTs[primitive.Timestamp{T: baseT, I: baseI - 1}])
+	assert.Equal(t, 2, idByTs[bson.Timestamp{T: baseT, I: baseI - 1}])
 	assert.Equal(t, 1, idByTs[baseTs])
 }
 
 func TestViewlessUnitBatcherRealtimeWindow(t *testing.T) {
 	syncer := mockSyncer()
-	syncer.fullSyncFinishPosition = primitive.Timestamp{}
+	syncer.fullSyncFinishPosition = bson.Timestamp{}
 	oldExit := utils.IncrSentinelOptions.ExitPoint
 	defer func() { utils.IncrSentinelOptions.ExitPoint = oldExit }()
 	utils.IncrSentinelOptions.ExitPoint = -1
@@ -96,24 +95,24 @@ func TestViewlessUnitBatcherRealtimeWindow(t *testing.T) {
 	batcher := NewBatcher(syncer, filterList, viewlessNoopHandler{}, []*Worker{new(Worker)})
 	assert.True(t, batcher.inReplayTimeWindow(utils.TimeToTimestamp(150)),
 		"realtime syncer without exit point must be unbounded")
-	assert.True(t, batcher.inReplayTimeWindow(primitive.Timestamp{T: 1, I: 1}))
+	assert.True(t, batcher.inReplayTimeWindow(bson.Timestamp{T: 1, I: 1}))
 
-	exitTs := primitive.Timestamp{T: 200, I: 0}
+	exitTs := bson.Timestamp{T: 200, I: 0}
 	utils.IncrSentinelOptions.ExitPoint = int64(exitTs.T)<<32 | int64(exitTs.I)
 	assert.True(t, batcher.inReplayTimeWindow(exitTs), "entry at exit point is in window")
-	assert.False(t, batcher.inReplayTimeWindow(primitive.Timestamp{T: 200, I: 1}),
+	assert.False(t, batcher.inReplayTimeWindow(bson.Timestamp{T: 200, I: 1}),
 		"extra entry beyond realtime sentinel exit point must be out of window")
-	assert.False(t, batcher.inReplayTimeWindow(primitive.Timestamp{T: 201, I: 0}))
+	assert.False(t, batcher.inReplayTimeWindow(bson.Timestamp{T: 201, I: 0}))
 }
 
 func TestViewlessUnitBatcherTxnBarrierInnerOps(t *testing.T) {
 	syncer := mockSyncer()
 	const baseT, baseI = 100, 5
-	baseTs := primitive.Timestamp{T: baseT, I: baseI}
+	baseTs := bson.Timestamp{T: baseT, I: baseI}
 	filterList := filter.OplogFilterChain{new(filter.AutologousFilter)}
 	batcher := NewBatcher(syncer, filterList, viewlessNoopHandler{}, []*Worker{new(Worker)})
 	batcher.batchGroup = make([][]*oplog.GenericOplog, 1)
-	innerTs := primitive.Timestamp{T: baseT, I: baseI - 1}
+	innerTs := bson.Timestamp{T: baseT, I: baseI - 1}
 	batcher.barrierOplogs = []*oplog.GenericOplog{
 		{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{Timestamp: innerTs, Operation: "i", Namespace: "a.b"}}},
 		{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{Timestamp: innerTs, Operation: "i", Namespace: "a.b"}}},
@@ -157,7 +156,7 @@ func TestViewlessUnitBatcherRealtimeExitDrop(t *testing.T) {
 	}
 	batches, _, _, exit := batcher.BatchMore()
 	total := 0
-	var seen []primitive.Timestamp
+	var seen []bson.Timestamp
 	for _, g := range batches {
 		for _, op := range g {
 			total++
@@ -166,7 +165,7 @@ func TestViewlessUnitBatcherRealtimeExitDrop(t *testing.T) {
 	}
 	assert.True(t, exit)
 	assert.Equal(t, 2, total, "out-of-exit-point entry must not reach batchGroup/worker")
-	assert.Equal(t, []primitive.Timestamp{ts199, ts200}, seen)
+	assert.Equal(t, []bson.Timestamp{ts199, ts200}, seen)
 }
 
 func TestViewlessUnitBatcherFatalFeatures(t *testing.T) {
@@ -216,7 +215,7 @@ func TestViewlessUnitApplyOpsUnpackPreservesViewlessRequirement(t *testing.T) {
 	batcher.batchGroup = make([][]*oplog.GenericOplog, 1)
 
 	outer := &oplog.GenericOplog{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-		Timestamp:    primitive.Timestamp{T: 1793302669, I: 1},
+		Timestamp:    bson.Timestamp{T: 1793302669, I: 1},
 		Operation:    "c",
 		Namespace:    "admin.$cmd",
 		IsTimeseries: true,

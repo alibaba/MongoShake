@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // RequireTestUrl returns the configured legacy/generic test target, or fails
@@ -224,7 +224,7 @@ func probeTargetFCVMajor(rawURL string) (int, error) {
 	if n, ok := normalizeProbeMongoURI(rawURL); ok {
 		normalized = n
 	}
-	client, err := mongo.Connect(ctx, options.Client().ApplyURI(normalized))
+	client, err := mongo.Connect(options.Client().ApplyURI(normalized))
 	if err != nil {
 		return 0, err
 	}
@@ -232,7 +232,7 @@ func probeTargetFCVMajor(rawURL string) (int, error) {
 	res, err := client.Database("admin").RunCommand(ctx, bson.D{
 		{Key: "getParameter", Value: 1},
 		{Key: "featureCompatibilityVersion", Value: 1},
-	}).DecodeBytes()
+	}).Raw()
 	if err != nil {
 		return 0, err
 	}
@@ -277,12 +277,12 @@ func probeTargetMongos(rawURL string) (bool, error) {
 	if n, ok := normalizeProbeMongoURI(rawURL); ok {
 		normalized = n
 	}
-	client, err := mongo.Connect(ctx, options.Client().ApplyURI(normalized))
+	client, err := mongo.Connect(options.Client().ApplyURI(normalized))
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = client.Disconnect(context.Background()) }()
-	res, err := client.Database("admin").RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).DecodeBytes()
+	res, err := client.Database("admin").RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Raw()
 	if err != nil {
 		return false, err
 	}

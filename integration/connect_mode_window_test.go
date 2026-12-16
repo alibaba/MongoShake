@@ -44,10 +44,9 @@ import (
 	"time"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -86,9 +85,7 @@ func cmwDocker(t *testing.T, args ...string) {
 
 func cmwDial(t *testing.T, url string) *mongo.Client {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	client, err := mongo.Connect(ctx, options.Client().ApplyURI(url))
+	client, err := mongo.Connect(options.Client().ApplyURI(url))
 	if err != nil {
 		t.Fatalf("dial %s: %v", url, err)
 	}
@@ -109,7 +106,7 @@ func cmwWaitReachable(t *testing.T, i int) {
 	deadline := time.Now().Add(cmwSetupTO)
 	var last error
 	for time.Now().Before(deadline) {
-		client, err := mongo.Connect(context.Background(),
+		client, err := mongo.Connect(
 			options.Client().ApplyURI(cmwDirectURL(i)).SetDirect(true))
 		if err == nil {
 			err = client.Ping(context.Background(), nil)
@@ -130,7 +127,7 @@ func cmwWaitRole(t *testing.T, i int, wantPrimary bool) {
 	deadline := time.Now().Add(cmwSetupTO)
 	var last string
 	for time.Now().Before(deadline) {
-		client, err := mongo.Connect(context.Background(),
+		client, err := mongo.Connect(
 			options.Client().ApplyURI(cmwDirectURL(i)).SetDirect(true))
 		if err == nil {
 			var hello bson.M
@@ -162,7 +159,7 @@ func cmwOldest(t *testing.T, i int) int64 {
 	client := cmwDial(t, cmwDirectURL(i))
 	defer func() { _ = client.Disconnect(context.Background()) }()
 	var doc struct {
-		Ts primitive.Timestamp `bson:"ts"`
+		Ts bson.Timestamp `bson:"ts"`
 	}
 	opts := options.FindOne().SetSort(bson.D{{"$natural", 1}})
 	err := client.Database("local").Collection("oplog.rs").
@@ -223,7 +220,7 @@ func TestConnectModeWindowProbe(t *testing.T) {
 	}
 
 	var markerDoc struct {
-		Ts primitive.Timestamp `bson:"ts"`
+		Ts bson.Timestamp `bson:"ts"`
 	}
 	err = primary.Database("local").Collection("oplog.rs").FindOne(context.Background(),
 		bson.M{"ns": cmwDB + "." + cmwColl, "o._id": cmwMarkerID}).Decode(&markerDoc)

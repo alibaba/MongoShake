@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/x/mongo/driver/connstring"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 )
 
 // MongoEndpointHosts parses rawURL through the same URI preparation and

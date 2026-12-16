@@ -1,7 +1,7 @@
 package utils
 
 import (
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func GetKey(log bson.D, wanted string) interface{} {

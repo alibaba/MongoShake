@@ -5,8 +5,7 @@ import (
 	"time"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
@@ -27,7 +26,7 @@ var (
 		Parsed: &oplog.PartialLog{ // initial fake oplog only used in comparison
 			ParsedLog: oplog.ParsedLog{
 				// fake timestamp that doesn't appear in reality, must be the smallest ts for compare in SetLastLog
-				Timestamp: primitive.Timestamp{T: 0, I: 0},
+				Timestamp: bson.Timestamp{T: 0, I: 0},
 				Operation: "meaningless operation",
 			},
 		},
@@ -46,9 +45,9 @@ func getTargetDelay() int64 {
 	}
 }
 
-func getExitPoint() primitive.Timestamp {
+func getExitPoint() bson.Timestamp {
 	if utils.IncrSentinelOptions.ExitPoint <= 0 {
-		return primitive.Timestamp{}
+		return bson.Timestamp{}
 	}
 
 	// change to timestamp
@@ -90,7 +89,7 @@ type Batcher struct {
 	// Oplogs that need to be performed separately, like DDL(only one oplogs)、Transaction(some oplogs)
 	barrierOplogs []*oplog.GenericOplog
 	// outer transaction timestamp used to filter barrier inner ops
-	barrierTxnTs    primitive.Timestamp
+	barrierTxnTs    bson.Timestamp
 	barrierHasTxnTs bool
 
 	// transaction buffer
@@ -425,11 +424,11 @@ func (batcher *Batcher) BatchMore() (genericOplogs [][]*oplog.GenericOplog, barr
 // inReplayTimeWindow drops entries past the realtime sentinel exit point that
 // getBatchWithDelay delivers one extra entry for exit judgement, so they never
 // trigger fatal feature checks.
-func (batcher *Batcher) inReplayTimeWindow(ts primitive.Timestamp) bool {
+func (batcher *Batcher) inReplayTimeWindow(ts bson.Timestamp) bool {
 	exitPoint := getExitPoint()
 	if !exitPoint.IsZero() &&
-		primitive.CompareTimestamp(ts, batcher.syncer.fullSyncFinishPosition) > 0 &&
-		primitive.CompareTimestamp(ts, exitPoint) > 0 {
+		ts.Compare(batcher.syncer.fullSyncFinishPosition) > 0 &&
+		ts.Compare(exitPoint) > 0 {
 		return false
 	}
 	return true
@@ -438,7 +437,7 @@ func (batcher *Batcher) inReplayTimeWindow(ts primitive.Timestamp) bool {
 // filterInnerOp evaluates an inner applyOps operation using the outer applyOps
 // timestamp so inner synthetic timestamps (parent ordinal-1) are not wrongly
 // dropped by time filters; the original timestamp is restored for progress.
-func (batcher *Batcher) filterInnerOp(inner *oplog.PartialLog, outerTs primitive.Timestamp) bool {
+func (batcher *Batcher) filterInnerOp(inner *oplog.PartialLog, outerTs bson.Timestamp) bool {
 	orig := inner.Timestamp
 	inner.Timestamp = outerTs
 	filtered := batcher.filter(inner)

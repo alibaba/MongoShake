@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 )
@@ -217,9 +217,9 @@ func fetchTargetTopo(conn *utils.MongoCommunityConn) (targetTopoInfo, error) {
 
 	// `hello` was introduced in MongoDB 5.0; fall back to legacy `isMaster`
 	// so MongoDB 4.x targets keep working for ordinary CRUD replays.
-	helloRes, err := conn.Client.Database("admin").RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).DecodeBytes()
+	helloRes, err := conn.Client.Database("admin").RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Raw()
 	if err != nil && isCommandNotFoundError(err) {
-		helloRes, err = conn.Client.Database("admin").RunCommand(ctx, bson.D{{Key: "isMaster", Value: 1}}).DecodeBytes()
+		helloRes, err = conn.Client.Database("admin").RunCommand(ctx, bson.D{{Key: "isMaster", Value: 1}}).Raw()
 	}
 	if err != nil {
 		if isDeterministicCommandError(err) {
@@ -258,7 +258,7 @@ func fetchTargetTopo(conn *utils.MongoCommunityConn) (targetTopoInfo, error) {
 		fcvRes, err := conn.Client.Database("admin").RunCommand(ctx, bson.D{
 			{Key: "getParameter", Value: 1},
 			{Key: "featureCompatibilityVersion", Value: 1},
-		}).DecodeBytes()
+		}).Raw()
 		if err != nil {
 			if isDeterministicCommandError(err) {
 				// Defer fail-loud until a path actually needs viewless determination;
@@ -303,7 +303,7 @@ func fetchCollectionMeta(conn *utils.MongoCommunityConn, db, coll string) (collM
 		// keeps the response limited to name/type without full metadata.
 		{Key: "authorizedCollections", Value: true},
 		{Key: "nameOnly", Value: true},
-	}).DecodeBytes()
+	}).Raw()
 	if err != nil {
 		if isDeterministicCommandError(err) {
 			return collMetaInfo{}, fatalReplayf("listCollections on %s.%s failed with deterministic error: %v",

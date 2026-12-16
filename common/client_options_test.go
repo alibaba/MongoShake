@@ -6,9 +6,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/mongo/readconcern"
-	"go.mongodb.org/mongo-driver/mongo/readpref"
-	"go.mongodb.org/mongo-driver/mongo/writeconcern"
+	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 )
 
 func TestReadConcernFor(t *testing.T) {
@@ -40,8 +40,8 @@ func TestReadConcernForRejectsUnknown(t *testing.T) {
 }
 
 func TestBuildClientOptionsConcerns(t *testing.T) {
-	opts, err := buildClientOptions("mongodb://127.0.0.1:27030", VarMongoConnectModePrimary,
-		true, ReadWriteConcernLocal, ReadWriteConcernMajority, "")
+	opts, err := buildMongoClientOptions("mongodb://127.0.0.1:27030", VarMongoConnectModePrimary,
+		true, ReadWriteConcernLocal, ReadWriteConcernMajority, MongoTLSConfig{}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, readconcern.Local(), opts.ReadConcern)
 	assert.Equal(t, writeconcern.Majority(), opts.WriteConcern)
@@ -51,16 +51,16 @@ func TestBuildClientOptionsConcerns(t *testing.T) {
 }
 
 func TestBuildClientOptionsDefaultConcernsUnset(t *testing.T) {
-	opts, err := buildClientOptions("mongodb://127.0.0.1:27030", VarMongoConnectModePrimary,
-		true, ReadWriteConcernDefault, ReadWriteConcernDefault, "")
+	opts, err := buildMongoClientOptions("mongodb://127.0.0.1:27030", VarMongoConnectModePrimary,
+		true, ReadWriteConcernDefault, ReadWriteConcernDefault, MongoTLSConfig{}, nil)
 	require.NoError(t, err)
 	assert.Nil(t, opts.ReadConcern)
 	assert.Nil(t, opts.WriteConcern)
 }
 
 func TestBuildClientOptionsStandaloneSetsDirect(t *testing.T) {
-	opts, err := buildClientOptions("mongodb://127.0.0.1:27030", VarMongoConnectModeStandalone,
-		false, ReadWriteConcernDefault, ReadWriteConcernDefault, "")
+	opts, err := buildMongoClientOptions("mongodb://127.0.0.1:27030", VarMongoConnectModeStandalone,
+		false, ReadWriteConcernDefault, ReadWriteConcernDefault, MongoTLSConfig{}, nil)
 	require.NoError(t, err)
 	require.NotNil(t, opts.Direct)
 	assert.True(t, *opts.Direct)
@@ -70,14 +70,14 @@ func TestBuildClientOptionsStandaloneSetsDirect(t *testing.T) {
 }
 
 func TestBuildClientOptionsSecondaryPreferred(t *testing.T) {
-	opts, err := buildClientOptions("mongodb://127.0.0.1:27030", VarMongoConnectModeSecondaryPreferred,
-		true, ReadWriteConcernDefault, ReadWriteConcernDefault, "")
+	opts, err := buildMongoClientOptions("mongodb://127.0.0.1:27030", VarMongoConnectModeSecondaryPreferred,
+		true, ReadWriteConcernDefault, ReadWriteConcernDefault, MongoTLSConfig{}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, readpref.SecondaryPreferred(), opts.ReadPreference)
 }
 
 func TestBuildClientOptionsRejectsUnknownReadConcern(t *testing.T) {
-	_, err := buildClientOptions("mongodb://127.0.0.1:27030", VarMongoConnectModePrimary,
-		true, "bogus", ReadWriteConcernDefault, "")
+	_, err := buildMongoClientOptions("mongodb://127.0.0.1:27030", VarMongoConnectModePrimary,
+		true, "bogus", ReadWriteConcernDefault, MongoTLSConfig{}, nil)
 	require.Error(t, err)
 }

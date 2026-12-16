@@ -5,9 +5,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/transform"
@@ -435,7 +434,7 @@ func TestApplyOpsDocViewless(t *testing.T) {
 		Query:        bson.D{{Key: "_id", Value: 1}},
 		Upsert:       true,
 		IsTimeseries: true,
-		UI:           &primitive.Binary{Subtype: 4, Data: []byte{1}},
+		UI:           &bson.Binary{Subtype: 4, Data: []byte{1}},
 	}}
 	doc := applyOpsDoc(pLog)
 	assert.Equal(t, "u", oplog.GetKey(doc, "op"))
@@ -469,14 +468,14 @@ func TestViewlessUnitTransform(t *testing.T) {
 	innerOp := bson.D{
 		{Key: "op", Value: "u"},
 		{Key: "ns", Value: "fdb.ts"},
-		{Key: "o", Value: bson.D{{Key: "$v", Value: int32(2)}, {Key: "diff", Value: bson.D{{Key: "sdata", Value: bson.D{{Key: "b", Value: bson.D{{Key: "x", Value: bson.D{{Key: "o", Value: int32(1)}, {Key: "d", Value: primitive.Binary{Data: []byte{1}}}}}}}}}}}}},
+		{Key: "o", Value: bson.D{{Key: "$v", Value: int32(2)}, {Key: "diff", Value: bson.D{{Key: "sdata", Value: bson.D{{Key: "b", Value: bson.D{{Key: "x", Value: bson.D{{Key: "o", Value: int32(1)}, {Key: "d", Value: bson.Binary{Data: []byte{1}}}}}}}}}}}}},
 		{Key: "o2", Value: bson.D{{Key: "_id", Value: "bucket1"}}},
-		{Key: "ui", Value: primitive.Binary{Subtype: 4, Data: []byte{1, 2, 3, 4}}},
+		{Key: "ui", Value: bson.Binary{Subtype: 4, Data: []byte{1, 2, 3, 4}}},
 		{Key: "isTimeseries", Value: true},
 		{Key: "b", Value: true},
 	}
 	pLog := &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-		Timestamp: primitive.Timestamp{T: 1, I: 1},
+		Timestamp: bson.Timestamp{T: 1, I: 1},
 		Operation: "c",
 		Namespace: "admin.$cmd",
 		Object: bson.D{

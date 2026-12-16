@@ -4,25 +4,24 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func mockCommitOnlyOplog(ts int64) *GenericOplog {
 	txnNumber := int64(1)
 	lsid, _ := bson.Marshal(bson.D{
-		{"id", primitive.Binary{Subtype: 4, Data: []byte{1, 2, 3, 4, 5, 6, 7, 8}}},
+		{"id", bson.Binary{Subtype: 4, Data: []byte{1, 2, 3, 4, 5, 6, 7, 8}}},
 	})
-	prev, _ := bson.Marshal(bson.D{{"ts", primitive.Timestamp{T: uint32(ts - 2)}}})
+	prev, _ := bson.Marshal(bson.D{{"ts", bson.Timestamp{T: uint32(ts - 2)}}})
 	return &GenericOplog{
 		Parsed: &PartialLog{
 			ParsedLog: ParsedLog{
-				Timestamp: primitive.Timestamp{T: uint32(ts)},
+				Timestamp: bson.Timestamp{T: uint32(ts)},
 				Operation: "c",
 				Namespace: "admin.$cmd",
 				Object: bson.D{
 					{"commitTransaction", int32(1)},
-					{"commitTimestamp", primitive.Timestamp{T: uint32(ts - 2)}},
+					{"commitTimestamp", bson.Timestamp{T: uint32(ts - 2)}},
 				},
 				LSID:       lsid,
 				TxnNumber:  &txnNumber,
@@ -65,12 +64,12 @@ func TestGetTxnStreamEmptyPreparedTxnStillWorks(t *testing.T) {
 	b := NewBuffer()
 	txnNumber := int64(1)
 	lsid, _ := bson.Marshal(bson.D{
-		{"id", primitive.Binary{Subtype: 4, Data: []byte{9, 9, 9, 9, 9, 9, 9, 9}}},
+		{"id", bson.Binary{Subtype: 4, Data: []byte{9, 9, 9, 9, 9, 9, 9, 9}}},
 	})
 	prepare := &GenericOplog{
 		Parsed: &PartialLog{
 			ParsedLog: ParsedLog{
-				Timestamp: primitive.Timestamp{T: 100},
+				Timestamp: bson.Timestamp{T: 100},
 				Operation: "c",
 				Namespace: "admin.$cmd",
 				Object: bson.D{

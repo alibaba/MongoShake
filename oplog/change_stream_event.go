@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -81,20 +80,20 @@ const (
 }
 */
 type Event struct {
-	Id                   bson.M              `bson:"_id" json:"_id"`
-	OperationType        string              `bson:"operationType" json:"operationType"`
-	FullDocument         bson.D              `bson:"fullDocument,omitempty" json:"fullDocument,omitempty"` // exists on "insert", "replace", "delete", "update"
-	Ns                   bson.M              `bson:"ns" json:"ns"`
-	To                   bson.M              `bson:"to,omitempty" json:"to,omitempty"`
-	DocumentKey          bson.D              `bson:"documentKey,omitempty" json:"documentKey,omitempty"` // exists on "insert", "replace", "delete", "update"
-	UpdateDescription    bson.M              `bson:"updateDescription,omitempty" json:"updateDescription,omitempty"`
-	ClusterTime          primitive.Timestamp `bson:"clusterTime,omitempty" json:"clusterTime,omitempty"`
-	TxnNumber            *int64              `bson:"txnNumber,omitempty" json:"txnNumber,omitempty"`
-	LSID                 bson.Raw            `bson:"lsid,omitempty" json:"lsid,omitempty"`
-	CollectionUUID       *primitive.Binary   `bson:"UUID,omitempty" json:"UUID,omitempty"`                                 // only exists when the change occurred on a collection, new in 6.0
-	OperationDescription bson.D              `bson:"operationDescription,omitempty" json:"operationDescription,omitempty"` // only exists when the change stream uses expanded events, new in 6.0
-	WallTime             primitive.DateTime  `bson:"wallTime,omitempty" json:"wallTime,omitempty"`                         // server date and time of the database operation, diffs from clusterTime, new in 6.0
-	StateBeforeChange    bson.D              `bson:"stateBeforeChange,omitempty" json:"stateBeforeChange,omitempty"`       // only exists when the change stream uses expanded events('modify' only), new in 6.0
+	Id                   bson.M         `bson:"_id" json:"_id"`
+	OperationType        string         `bson:"operationType" json:"operationType"`
+	FullDocument         bson.D         `bson:"fullDocument,omitempty" json:"fullDocument,omitempty"` // exists on "insert", "replace", "delete", "update"
+	Ns                   bson.M         `bson:"ns" json:"ns"`
+	To                   bson.M         `bson:"to,omitempty" json:"to,omitempty"`
+	DocumentKey          bson.D         `bson:"documentKey,omitempty" json:"documentKey,omitempty"` // exists on "insert", "replace", "delete", "update"
+	UpdateDescription    bson.M         `bson:"updateDescription,omitempty" json:"updateDescription,omitempty"`
+	ClusterTime          bson.Timestamp `bson:"clusterTime,omitempty" json:"clusterTime,omitempty"`
+	TxnNumber            *int64         `bson:"txnNumber,omitempty" json:"txnNumber,omitempty"`
+	LSID                 bson.Raw       `bson:"lsid,omitempty" json:"lsid,omitempty"`
+	CollectionUUID       *bson.Binary   `bson:"UUID,omitempty" json:"UUID,omitempty"`                                 // only exists when the change occurred on a collection, new in 6.0
+	OperationDescription bson.D         `bson:"operationDescription,omitempty" json:"operationDescription,omitempty"` // only exists when the change stream uses expanded events, new in 6.0
+	WallTime             bson.DateTime  `bson:"wallTime,omitempty" json:"wallTime,omitempty"`                         // server date and time of the database operation, diffs from clusterTime, new in 6.0
+	StateBeforeChange    bson.D         `bson:"stateBeforeChange,omitempty" json:"stateBeforeChange,omitempty"`       // only exists when the change stream uses expanded events('modify' only), new in 6.0
 	//NsType               string              `bson:"nsType,omitempty" json:"nsType,omitempty"`                             // shows the namespace type of the collection created by this event, new in 8.0.5
 }
 
@@ -127,7 +126,7 @@ func buildTruncatedArrayPush(event *Event, updatedFields bson.M, namespace strin
 	if !ok {
 		return nil, nil
 	}
-	entries, ok := raw.(primitive.A)
+	entries, ok := raw.(bson.A)
 	if !ok {
 		return nil, fmt.Errorf("change_stream truncatedArrays of unexpected type %T: documentKey=%v ns=%s",
 			raw, event.DocumentKey, namespace)
@@ -154,10 +153,10 @@ func buildTruncatedArrayPush(event *Event, updatedFields bson.M, namespace strin
 				"length. documentKey=%v", namespace, field, newSize, conflict, field, event.DocumentKey)
 			continue
 		}
-		push = append(push, primitive.E{
+		push = append(push, bson.E{
 			Key: field,
 			Value: bson.D{
-				{Key: "$each", Value: primitive.A{}},
+				{Key: "$each", Value: bson.A{}},
 				{Key: "$slice", Value: newSize},
 			},
 		})
@@ -405,7 +404,7 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 				updatedFields, _ = raw.(bson.M)
 			}
 			if len(updatedFields) > 0 {
-				oplog.Object = append(oplog.Object, primitive.E{
+				oplog.Object = append(oplog.Object, bson.E{
 					Key:   "$set",
 					Value: updatedFields,
 				})
@@ -416,21 +415,21 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 				return nil, truncErr
 			}
 			if len(truncatedPush) > 0 {
-				oplog.Object = append(oplog.Object, primitive.E{
+				oplog.Object = append(oplog.Object, bson.E{
 					Key:   "$push",
 					Value: truncatedPush,
 				})
 			}
 
 			if raw, ok := event.UpdateDescription["removedFields"]; ok {
-				if arr, ok := raw.(primitive.A); ok && len(arr) > 0 {
+				if arr, ok := raw.(bson.A); ok && len(arr) > 0 {
 					removedFieldsMap := make(bson.M)
 					for _, ele := range arr {
 						if s, ok := ele.(string); ok {
 							removedFieldsMap[s] = 1
 						}
 					}
-					oplog.Object = append(oplog.Object, primitive.E{
+					oplog.Object = append(oplog.Object, bson.E{
 						Key:   "$unset",
 						Value: removedFieldsMap,
 					})
@@ -484,7 +483,7 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		oplog.Namespace = fmt.Sprintf("%s.$cmd", ns["db"])
 		oplog.Operation = "c"
 		oplog.Object = bson.D{
-			primitive.E{
+			bson.E{
 				Key:   "drop",
 				Value: ns["coll"],
 			},
@@ -530,11 +529,11 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		oplog.Namespace = fmt.Sprintf("%s.$cmd", ns["db"])
 		oplog.Operation = "c"
 		oplog.Object = bson.D{ // should enable drop_database option on the replayer by default
-			primitive.E{
+			bson.E{
 				Key:   "renameCollection",
 				Value: fmt.Sprintf("%s.%s", ns["db"], ns["coll"]),
 			},
-			primitive.E{
+			bson.E{
 				Key:   "to",
 				Value: fmt.Sprintf("%s.%s", event.To["db"], event.To["coll"]),
 			},
@@ -571,7 +570,7 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		oplog.Namespace = fmt.Sprintf("%s.$cmd", ns["db"])
 		oplog.Operation = "c"
 		oplog.Object = bson.D{
-			primitive.E{
+			bson.E{
 				Key:   "dropDatabase",
 				Value: 1,
 			},
@@ -639,7 +638,7 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		oplog.UI = event.CollectionUUID
 		oplog.Operation = "c"
 		oplog.Object = bson.D{
-			primitive.E{
+			bson.E{
 				Key:   "create",
 				Value: ns["coll"],
 			},
@@ -723,7 +722,7 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		oplog.UI = event.CollectionUUID
 		oplog.Operation = "c"
 		oplog.Object = bson.D{
-			primitive.E{
+			bson.E{
 				Key:   "createIndexes",
 				Value: ns["coll"],
 			},
@@ -740,7 +739,7 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		} else {
 			return nil, fmt.Errorf("no 'operationDescription.indexes' found in event:%v", event)
 		}
-		oplog.Object = append(oplog.Object, primitive.E{Key: "indexes", Value: idxElems})
+		oplog.Object = append(oplog.Object, bson.E{Key: "indexes", Value: idxElems})
 	case "dropIndexes":
 		// PRIMARY> db.test.dropIndex("a_1") // `dropIndexes(["a_1","b_1"])` will generate 2 oplogs & events
 		/* event:
@@ -811,11 +810,11 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		idxElem, _ := idxElems[0].(bson.D)
 		idxName := GetKey(idxElem, "name")
 		oplog.Object = bson.D{
-			primitive.E{
+			bson.E{
 				Key:   "dropIndexes",
 				Value: ns["coll"],
 			},
-			primitive.E{
+			bson.E{
 				Key:   "index",
 				Value: idxName,
 			},
@@ -883,14 +882,14 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		oplog.UI = event.CollectionUUID
 		oplog.Operation = "c"
 		oplog.Object = bson.D{
-			primitive.E{
+			bson.E{
 				Key:   "collMod",
 				Value: ns["coll"],
 			},
 		}
 		idxElem := GetKey(event.OperationDescription, "index")
 		// o2 is unnecessary
-		oplog.Object = append(oplog.Object, primitive.E{Key: "index", Value: idxElem})
+		oplog.Object = append(oplog.Object, bson.E{Key: "index", Value: idxElem})
 	case "shardCollection":
 		// PRIMARY> sh.shardCollection("zhongli.shard_coll", {"_id":"hashed"})
 		/* event:
@@ -924,7 +923,7 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		oplog.UI = event.CollectionUUID
 		oplog.Operation = "c"
 		oplog.Object = bson.D{
-			primitive.E{
+			bson.E{
 				Key:   "shardCollection",
 				Value: fmt.Sprintf("%s.%s", ns["db"], ns["coll"]),
 			},
@@ -971,7 +970,7 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		oplog.UI = event.CollectionUUID
 		oplog.Operation = "c"
 		oplog.Object = bson.D{
-			primitive.E{
+			bson.E{
 				Key:   "reshardCollection",
 				Value: fmt.Sprintf("%s.%s", ns["db"], ns["coll"]),
 			},
@@ -1020,14 +1019,14 @@ func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 		oplog.UI = event.CollectionUUID
 		oplog.Operation = "c"
 		oplog.Object = bson.D{
-			primitive.E{
+			bson.E{
 				Key:   "refineCollectionShardKey",
 				Value: fmt.Sprintf("%s.%s", ns["db"], ns["coll"]),
 			},
 		}
 		newShardKey := GetKey(event.OperationDescription, "shardKey")
 		// 'oldShardKey' is not necessary
-		oplog.Object = append(oplog.Object, primitive.E{Key: "key", Value: newShardKey})
+		oplog.Object = append(oplog.Object, bson.E{Key: "key", Value: newShardKey})
 	case "invalidate":
 		/*
 		 * this case shouldn't happen because we watch the whole MongoDB, so we need to panic here

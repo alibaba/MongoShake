@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"sync/atomic"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/bsontype"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
@@ -214,7 +213,7 @@ func (ds *DocumentSplitter) Run() error {
 // isNumericBsonType returns true if the BSON type is a numeric type.
 // MongoDB treats int32, int64, double, and decimal128 as comparable in sort order,
 // so range queries ($gt/$lte) across these types will not lose data.
-func isNumericBsonType(t bsontype.Type) bool {
+func isNumericBsonType(t bson.Type) bool {
 	return t == bson.TypeInt32 || t == bson.TypeInt64 ||
 		t == bson.TypeDouble || t == bson.TypeDecimal128
 }
@@ -458,7 +457,7 @@ func (reader *DocumentReader) ensureNetwork() (err error) {
 
 	resumeQuery := reader.resumeQuery()
 
-	findOptions := new(options.FindOptions)
+	findOptions := options.Find()
 	findOptions.SetBatchSize(int32(conf.Options.FullSyncReaderFetchBatchSize)) // set big for test
 
 	// A time-series logical view has no _id index, so an _id hint is rejected
