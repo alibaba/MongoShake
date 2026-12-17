@@ -1,0 +1,765 @@
+Go driver v1.17.9 vs v2.x — source-verified compatibility and API facts
+Collected: 2026-11-24, via Bash tool (read-only greps over the Go module cache)
+Module cache root: /Users/zhongli/go/pkg/mod/go.mongodb.org
+Versions downloaded with: /opt/homebrew/bin/go mod download go.mongodb.org/mongo-driver/v2@<v>
+Note: transcription of console outputs observed in-session. All greps re-runnable.
+      No live-server handshake experiment was performed (see [10]).
+
+================================================================================
+[1] Go directive per v2 release (fetched from goproxy.cn .mod files)
+================================================================================
+$ python3 (urllib to https://goproxy.cn/go.mongodb.org/mongo-driver/v2/@v/<v>.mod)
+version    go directive
+v2.0.0     1.18
+v2.0.1     1.18
+v2.1.0     1.18
+v2.2.0     1.18
+v2.2.1     1.18
+v2.2.2     1.18
+v2.2.3     1.18
+v2.3.0     1.19
+v2.3.1     1.19
+v2.4.0     1.19
+v2.4.1     1.19
+v2.4.2     1.19
+v2.4.3     1.19
+v2.4.4     1.19
+v2.5.0     1.19
+v2.5.1     1.19
+v2.6.0     1.19
+v2.6.1     1.19
+v2.6.2     1.19
+v2.7.0     1.19
+v2.8.0     1.19
+v2.8.1     1.19
+v2.8.2     1.19
+v2.9.0     1.25.0
+v2.9.1     1.25.0
+v2.9.2     1.25.0
+v2.9.3     1.25.0
+v2.10.0    1.25.0
+v2.10.1    1.25.0
+
+================================================================================
+[2] Minimum supported server / wire version, per version
+================================================================================
+$ sed -n '18,30p' mongo-driver@v1.17.9/x/mongo/driver/topology/fsm.go
+var (
+	// MinSupportedMongoDBVersion is the version string for the lowest MongoDB version supported by the driver.
+	MinSupportedMongoDBVersion = "3.6"
+
+	// SupportedWireVersions is the range of wire versions supported by the driver.
+	SupportedWireVersions = description.NewVersionRange(6, 25)
+)
+
+$ grep -E 'MinWireVersion =' <v>/internal/driverutil/description.go
+v2.1.0  	MinWireVersion = 6      (MaxWireVersion = 25)
+v2.2.0  	MinWireVersion = 7
+v2.2.3  	MinWireVersion = 7
+v2.3.1  	MinWireVersion = 7
+v2.4.4  	MinWireVersion = 8
+v2.6.2  	MinWireVersion = 8
+v2.7.0  	MinWireVersion = 8
+v2.8.2  	MinWireVersion = 8      (MaxWireVersion = 25)
+v2.10.1 	MinWireVersion = 9      (MaxWireVersion = 29)
+
+$ grep 'MinSupportedMongoDBVersion =' <v>/x/mongo/driver/topology/fsm.go
+v2.2.0  	MinSupportedMongoDBVersion = "4.0"
+v2.3.1  	MinSupportedMongoDBVersion = "4.0"
+v2.8.2  	MinSupportedMongoDBVersion = "4.2"
+v2.10.1 	MinSupportedMongoDBVersion = "4.4"
+
+Derived matrix (wire 6=3.6, 7=4.0, 8=4.2, 9=4.4):
+  v1.17.9          go 1.21 (repo)   wire 6   server >= 3.6
+  v2.0.0-v2.1.0    go 1.18          wire 6   server >= 3.6
+  v2.2.0-v2.3.1    go 1.18/1.19     wire 7   server >= 4.0
+  v2.4.0-v2.8.2    go 1.19          wire 8   server >= 4.2
+  v2.9.0-v2.10.1   go 1.25.0        wire 9   server >= 4.4
+
+================================================================================
+[3] The floor is enforced fatally, not advisory (v2.10.1)
+================================================================================
+$ grep -n -A8 'SupportedWireVersions.Min' v2@v2.10.1/x/mongo/driver/topology/fsm.go
+150:			if server.WireVersion.Max < SupportedWireVersions.Min {
+151-				f.compatible.Store(false)
+152-				f.compatibilityErr = fmt.Errorf(
+153-					"server at %s reports wire version %d, but this version of the Go driver requires "+
+154-						"at least %d (MongoDB %s)",
+155-					server.Addr.String(),
+156-					server.WireVersion.Max,
+157:					SupportedWireVersions.Min,
+158-					MinSupportedMongoDBVersion,
+159-				)
+160-				f.CompatibilityErr = f.compatibilityErr
+161-				return f.Topology, s
+162-			}
+
+$ grep -n -B3 -A3 'CompatibilityErr' v2@v2.10.1/x/mongo/driver/topology/topology.go
+718:	if desc.CompatibilityErr != nil {
+719:		return nil, desc.CompatibilityErr
+720-	}
+=> every server selection returns the error; no operation can proceed.
+
+================================================================================
+[4] primitive package removed; types relocated into bson (v2.8.2 / v2.10.1)
+================================================================================
+$ grep -n '^func Connect' v2@v2.8.2/mongo/client.go
+111:func Connect(opts ...*options.ClientOptions) (*Client, error)
+   (v1: Connect(ctx context.Context, opts ...*options.ClientOptions))
+
+$ grep -rn '^type Timestamp\|^type Binary\|^type ObjectID' v2@v2.8.2/bson/*.go
+bson/objectid.go:29:type ObjectID [12]byte
+bson/primitive.go:31:type Binary struct {
+bson/primitive.go:150:type Timestamp struct {
+
+================================================================================
+[5] APIs REMOVED in v2.10.1 that the repo uses
+================================================================================
+$ grep -rn 'func CompareTimestamp' v2@v2.10.1/   (whole module)
+(no matches)
+$ grep -rn 'func CompareTimestamp' mongo-driver@v1.17.9/bson/primitive/*.go
+bson/primitive/primitive.go:181:func CompareTimestamp(tp, tp2 Timestamp) int {
+
+$ grep -n 'func (sr \*SingleResult)' v2@v2.10.1/mongo/single_result.go
+73:func (sr *SingleResult) Decode(v any) error {
+94:func (sr *SingleResult) Raw() (bson.Raw, error) {
+107:func (sr *SingleResult) setRdrContents() error {
+136:func (sr *SingleResult) Err() error {
+=> DecodeBytes is absent.
+
+$ grep -n '^func ' v2@v2.10.1/mongo/readconcern/readconcern.go
+27:func Local() *ReadConcern {
+36:func Majority() *ReadConcern {
+45:func Linearizable() *ReadConcern {
+54:func Available() *ReadConcern {
+63:func Snapshot() *ReadConcern {
+=> no New(Level(...)) constructor.
+
+$ ls -d v2@v2.10.1/mongo/integration/mtest v2@v2.10.1/internal/integration/mtest
+v2@v2.10.1/internal/integration/mtest
+=> mtest is internal; external modules cannot import it.
+
+================================================================================
+[6] APIs / paths UNCHANGED in v2.10.1 (repo relies on these)
+================================================================================
+$ ls -d v2@v2.10.1/x/bsonx/bsoncore v2@v2.10.1/x/mongo/driver/connstring
+v2@v2.10.1/x/bsonx/bsoncore
+v2@v2.10.1/x/mongo/driver/connstring
+=> oplog/lazy.go:11 and common/retry_writes_test.go:8 import paths survive.
+
+$ grep -n 'func MarshalExtJSON' v1.17.9/bson/marshal.go v2@v2.10.1/bson/marshal.go
+v1.17.9/bson/marshal.go:295:func MarshalExtJSON(val interface{}, canonical, escapeHTML bool) ([]byte, error) {
+v2@v2.10.1/bson/marshal.go:146:func MarshalExtJSON(val any, canonical, escapeHTML bool) ([]byte, error) {
+=> signature identical (interface{} -> any is source-compatible).
+
+$ grep -rn 'ErrNoDocuments =' v2@v2.10.1/mongo/*.go
+mongo/single_result.go:19:var ErrNoDocuments = errors.New("mongo: no documents in result")
+=> message string identical to v1.
+
+$ grep -rn 'ctx == nil' v2@v2.10.1/mongo/*.go        (first 8)
+mongo/background_context.go:22:	if ctx == nil {
+mongo/change_stream.go:106:	if ctx == nil {
+mongo/change_stream.go:610:	if ctx == nil {
+mongo/change_stream.go:672:	if ctx == nil {
+mongo/client.go:372:	if ctx == nil {
+mongo/client.go:426:	if ctx == nil {
+mongo/client.go:758:	if ctx == nil {
+mongo/client.go:1058:	if ctx == nil {
+$ grep -rn 'ctx == nil' v1.17.9/mongo/*.go           (first 5)
+mongo/background_context.go:22:	if ctx == nil {
+mongo/change_stream.go:106:	if ctx == nil {
+mongo/change_stream.go:580:	if ctx == nil {
+mongo/change_stream.go:633:	if ctx == nil {
+mongo/client.go:312:	if ctx == nil {
+=> both lines guard nil ctx; repo's nil-ctx call sites need no change.
+
+================================================================================
+[7] Mock-server injection is still possible without importing internal/mtest
+================================================================================
+$ grep -n 'Deployment ' v2@v2.10.1/mongo/options/clientoptions.go
+328:	// Deployment specifies a custom deployment to use for the new Client.
+333:	Deployment driver.Deployment
+=> exported field, assignable directly.
+
+$ grep -rn 'SetDeployment' v2@v2.10.1/mongo/
+(no matches)
+$ grep -rn 'func (c \*ClientOptions) SetDeployment' v1.17.9/mongo/options/clientoptions.go
+(no matches)
+=> neither version has a SetDeployment setter; mtest assigns the field directly.
+
+$ grep -rn 'func NewMockDeployment' v2@v2.10.1/x/mongo/driver/drivertest/*.go
+x/mongo/driver/drivertest/opmsg_deployment.go:225:func NewMockDeployment(responses ...bson.D) *MockDeployment {
+=> still on the public x/ path.
+
+$ sed -n '660,700p' v2@v2.10.1/internal/integration/mtest/mongotest.go   (Mock branch)
+	case Mock:
+		clientOpts.PoolMonitor = nil
+		t.mockDeployment = drivertest.NewMockDeployment()
+		clientOpts.Deployment = t.mockDeployment
+		t.Client, err = mongo.Connect(clientOpts)
+
+$ grep -rn 'func CreateSuccessResponse\|func CreateWriteErrorsResponse\|func CreateCommandErrorResponse' \
+    v2@v2.10.1/internal/integration/mtest/*.go
+internal/integration/mtest/deployment_helpers.go:63:func CreateCommandErrorResponse(ce CommandError) bson.D {
+internal/integration/mtest/deployment_helpers.go:81:func CreateWriteErrorsResponse(writeErrorrs ...WriteError) bson.D {
+internal/integration/mtest/deployment_helpers.go:115:func CreateSuccessResponse(elems ...bson.E) bson.D {
+
+$ wc -l v2@v2.10.1/internal/integration/mtest/*.go   (total)
+2750 total
+$ grep -rh 'mongo-driver/v2/internal' v2@v2.10.1/internal/integration/mtest/*.go | sort -u
+	go.mongodb.org/mongo-driver/v2/internal/assert
+	go.mongodb.org/mongo-driver/v2/internal/csfle
+	go.mongodb.org/mongo-driver/v2/internal/failpoint
+	go.mongodb.org/mongo-driver/v2/internal/handshake
+	go.mongodb.org/mongo-driver/v2/internal/integtest
+	go.mongodb.org/mongo-driver/v2/internal/mongoutil
+	go.mongodb.org/mongo-driver/v2/internal/require
+=> copying internal/mtest wholesale would drag 7 internal packages; not viable.
+
+$ head -3 v2@v2.10.1/LICENSE
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+================================================================================
+[8] Repo-side removed-API usage that does NOT exist (no action needed)
+================================================================================
+$ grep -rn 'SetMaxTime\|SetSnapshot\|SetSocketTimeout' --include='*.go' .
+(no matches)
+
+================================================================================
+[9] Prior driver-migration defect precedent (#1042)
+================================================================================
+$ git log -1 --format=%B 21e6d12
+fix: decode checkpoints written by the mgo-based releases (#1042)
+
+The mgo era typed both ckpt and oplog_disk_queue_apply_finish_ts as
+bson.MongoTimestamp, which mgo encodes as a BSON timestamp (0x11). The
+go-driver struct declares int64 and refuses to decode a timestamp into an
+integer, so a collector taking over an existing checkpoint finishes full
+sync and then exits at the incremental handover with "cannot decode
+timestamp into an integer type" followed by "current ckpt context is
+empty". The checkpoint lives on the source by default, so this hits any
+target, not just DocumentDB.
+
+The failure happens in Get() before Update() ever writes, so the stored
+document is never rewritten and rerunning full sync cannot clear it.
+...
+
+================================================================================
+[10] Explicitly NOT verified
+================================================================================
+- No live pre-4.4 server handshake experiment was run. The server floors in [2]
+  come from driver source constants and the fatal error path in [3], not from
+  observed connectivity against a 3.6/4.0/4.2 server.
+- wire-version <-> MongoDB-version mapping is taken from the driver's own
+  MinSupportedMongoDBVersion strings, not from an independent server table.
+- BSON marshal byte-for-byte equivalence between v1 and v2 was NOT measured.
+  Type definitions and IsZero methods were compared statically only. The golden
+  corpus in the design exists precisely because this is unproven.
+- The options.* and bson.* API surface was not diffed exhaustively; only the
+  symbols the repo actually uses were checked.
+- No official v2 migration guide was consulted (github.com is blocked by local
+  network policy; source code was the authority throughout).
+
+================================================================================
+[11] writeConcern encoding probe — generic marshal differs, wire format does NOT
+================================================================================
+Probe: /tmp/drv2probe/concern/main.go, a scratch module requiring BOTH
+go.mongodb.org/mongo-driver v1.17.9 and go.mongodb.org/mongo-driver/v2 v2.10.1
+(proves the two drivers can coexist in one module).
+$ go run ./concern
+v1 rc.Local  err=<nil> bytes=1f0000000372630016000000026c6576656c00060000006c6f63616c000000
+v2 rc.Local  err=<nil> bytes=1f0000000372630016000000026c6576656c00060000006c6f63616c000000
+rc equal=true
+v1 wc.Majority err=<nil> bytes=1e0000000377630015000000027700090000006d616a6f72697479000000
+v2 wc.Majority err=<nil> bytes=27000000037763001e000000027700090000006d616a6f72697479000a6a6f75726e616c000000
+wc equal=false
+rc.Majority equal=true
+
+Interpretation (verified against source, NOT inferred from the probe alone):
+- Both Majority() constructors are literally identical: &WriteConcern{W: "majority"},
+  Journal left nil.
+  v1: mongo/writeconcern/writeconcern.go:133
+  v2: mongo/writeconcern/writeconcern.go:93
+- The byte difference above comes from GENERIC struct marshaling: v1 has
+  MarshalBSONValue (writeconcern.go:283) which omits a nil Journal; v2 has no such
+  method, so the default struct codec emits the exported Journal *bool as
+  "journal": null (0x0a = BSON null).
+- The driver does NOT use generic marshaling for the wire. v2 builds the command
+  document with a dedicated marshaller:
+  $ sed -n '1657,1700p' v2@v2.10.1/x/mongo/driver/operation.go
+  func MarshalBSONWriteConcern(wc *writeconcern.WriteConcern, wtimeout time.Duration) (bson.Type, []byte, error) {
+      ...
+      if wc.Journal != nil {
+          elems = bsoncore.AppendBooleanElement(elems, "j", *wc.Journal)
+      }
+  called from op.addWriteConcern (operation.go:1708, append at :1739).
+  Since Majority() leaves Journal nil, no "j" element is appended.
+
+CONCLUSION: the writeConcern wire document for Majority() is {w: "majority"} on
+both driver lines. P2 is wire-safe.
+
+TEST-DESIGN CONSEQUENCE: asserting concern equivalence with bson.Marshal()
+measures generic struct marshaling, NOT the wire format, and would produce a
+FALSE RED for writeconcern.Majority(). Tests must instead compare against the
+same driver version's constructor, e.g.
+    assert.Equal(t, writeconcern.Majority(), opts.WriteConcern)
+    assert.Equal(t, readconcern.Local(), opts.ReadConcern)
+which works on both lines (testify uses reflect.DeepEqual, so v1's unexported
+level field and v2's exported Level field are both handled).
+
+================================================================================
+[12] Timestamp.Compare exists on BOTH lines with identical implementations
+================================================================================
+$ grep -n 'func (tp Timestamp)' v1.17.9/bson/primitive/primitive.go
+145:func (tp Timestamp) After(tp2 Timestamp) bool {
+150:func (tp Timestamp) Before(tp2 Timestamp) bool {
+155:func (tp Timestamp) Equal(tp2 Timestamp) bool {
+160:func (tp Timestamp) IsZero() bool {
+166:func (tp Timestamp) Compare(tp2 Timestamp) int {
+$ grep -n 'func (tp Timestamp)' v2@v2.10.1/bson/primitive.go
+156:func (tp Timestamp) After(tp2 Timestamp) bool {
+161:func (tp Timestamp) Before(tp2 Timestamp) bool {
+166:func (tp Timestamp) Equal(tp2 Timestamp) bool {
+171:func (tp Timestamp) IsZero() bool {
+177:func (tp Timestamp) Compare(tp2 Timestamp) int {
+
+$ sed -n '166,176p' v1.17.9/bson/primitive/primitive.go
+func (tp Timestamp) Compare(tp2 Timestamp) int {
+	switch {
+	case tp.Equal(tp2):
+		return 0
+	case tp.Before(tp2):
+		return -1
+	default:
+		return +1
+	}
+}
+$ sed -n '177,187p' v2@v2.10.1/bson/primitive.go
+func (tp Timestamp) Compare(tp2 Timestamp) int {
+	switch {
+	case tp.Equal(tp2):
+		return 0
+	case tp.Before(tp2):
+		return -1
+	default:
+		return +1
+	}
+}
+=> byte-identical bodies.
+
+$ sed -n '178,184p' v1.17.9/bson/primitive/primitive.go
+// tp2, it returns +1; if they're the same, it returns 0.
+//
+// Deprecated: Use Timestamp.Compare instead.
+func CompareTimestamp(tp, tp2 Timestamp) int {
+	return tp.Compare(tp2)
+}
+=> the free function the repo uses is a deprecated thin wrapper over the method.
+
+CONCLUSION: P5 is `primitive.CompareTimestamp(a, b)` -> `a.Compare(b)`. Valid on
+both driver lines, semantics provably unchanged, no repo-owned helper required.
+
+================================================================================
+[13] bson.M (map) encoding order is unsorted on BOTH lines — byte identity is
+     unachievable for any payload containing a multi-key map
+================================================================================
+Discovered while implementing the golden corpus: the `update_all_pointers` case
+has a two-key `UniqueIndexes bson.M`, and its re-encoding was flaky on v1 itself
+(20 repeated runs: ExtJSON assertion failed 18, round-trip failed 1; the other
+three cases passed 20/20).
+
+$ sed -n '125,150p' v1.17.9/bson/bsoncodec/map_codec.go
+func (mc *MapCodec) mapEncodeValue(...) error {
+	...
+	keys := val.MapKeys()
+	for _, key := range keys {
+		keyStr, err := mc.encodeKey(key, ec.stringifyMapKeysWithFmt)
+	...
+$ sed -n '78,100p' v2@v2.10.1/bson/map_codec.go
+func (mc *mapCodec) encodeMapElements(...) error {
+	...
+	keys := val.MapKeys()
+	for _, key := range keys {
+		keyStr, err := mc.encodeKey(key, ec.stringifyMapKeysWithFmt)
+	...
+$ grep -n 'sort\.' v1.17.9/bson/bsoncodec/map_codec.go v2@v2.10.1/bson/map_codec.go
+(no matches — neither line sorts map keys)
+
+Go randomizes map iteration order, so a multi-key bson.M encodes in a different
+key order on different runs of the SAME driver. The observed difference was
+confined to the `uk` subdocument key order: golden BSON {x:1,_id:1} vs
+re-encoded {_id:1,x:1}; golden ExtJSON "_id","x" vs "x","_id".
+
+CONSEQUENCES for the design:
+- A byte-identity gate is only achievable for payloads whose documents are all
+  ordered (bson.D). ParsedLog's Object / Query / DocumentKey are bson.D;
+  UniqueIndexes is the only map field.
+- The spec invariant "downstream-visible ExtJSON bytes must not change" must be
+  restated: ordered-document bytes must not change; map key order is unspecified
+  behaviour on both lines and was never stable.
+- Adopted resolution (owner decision): layered assertions. Byte identity for
+  cases without multi-key maps; semantic equality (decode then compare) for a
+  dedicated multi-key-map case, so that path keeps coverage.
+
+================================================================================
+[15] mtest replacement is v2-only: the public mock API asymmetry
+================================================================================
+$ grep -rhn '^func [A-Z]' v1.17.9/x/mongo/driver/drivertest/*.go
+101:func MakeReply(doc bsoncore.Document) []byte {
+113:func GetCommandFromQueryWireMessage(wm []byte) (bsoncore.Document, error) {
+145:func GetCommandFromMsgWireMessage(wm []byte) (bsoncore.Document, error)
+(plus ChannelConn / ChannelNetConn types — no mock deployment constructor)
+
+v1's mock lives INSIDE mtest, unexported:
+  mongo/integration/mtest/opmsg_deployment.go:128 type mockDeployment
+  :208 newMockDeployment()  :198 addResponses  :203 clearResponses
+
+v2 exports it on the public x/ path:
+$ grep -n '^func ' v2@v2.10.1/x/mongo/driver/drivertest/opmsg_deployment.go
+NewMockDeployment(responses ...bson.D) *MockDeployment   (:225)
+(*MockDeployment) AddResponses(...bson.D)                (:214)
+(*MockDeployment) ClearResponses()                       (:219)
+(*MockDeployment) SelectServer / Connection / Kind / Connect / Disconnect /
+                  Subscribe / Unsubscribe / RTTMonitor / GetServerSelectionTimeout
+exported sentinel ErrNoResponsesRemaining                (:52)
+
+CONSEQUENCE: a repo-owned mtest replacement built on drivertest.NewMockDeployment
+CANNOT be landed before the flip — that constructor does not exist in v1. L3 must
+land in the same commit as the flip (or after it).
+
+================================================================================
+[16] The three mtest response constructors are byte-identical across v1 and v2
+================================================================================
+$ diff <(sed -n '20,125p' v1.17.9/mongo/integration/mtest/deployment_helpers.go) \
+       <(sed -n '20,125p' v2@v2.10.1/internal/integration/mtest/deployment_helpers.go)
+(empty)
+
+type CommandError struct { Code int32; Message string; Name string; Labels []string }
+type WriteError   struct { Index int; Code int; Message string }
+
+func CreateCommandErrorResponse(ce CommandError) bson.D {
+	res := bson.D{{"ok", 0}, {"code", ce.Code}, {"errmsg", ce.Message}, {"codeName", ce.Name}}
+	if len(ce.Labels) > 0 {
+		var labelsArr bson.A
+		for _, label := range ce.Labels { labelsArr = append(labelsArr, label) }
+		res = append(res, bson.E{Key: "errorLabels", Value: labelsArr})
+	}
+	return res
+}
+
+func CreateWriteErrorsResponse(writeErrorrs ...WriteError) bson.D {
+	arr := make(bson.A, len(writeErrorrs))
+	for idx, we := range writeErrorrs {
+		arr[idx] = bson.D{{"index", we.Index}, {"code", we.Code}, {"errmsg", we.Message}}
+	}
+	return bson.D{{"ok", 1}, {"writeErrors", arr}}
+}
+
+func CreateSuccessResponse(elems ...bson.E) bson.D {
+	res := bson.D{{"ok", 1}}
+	return append(res, elems...)
+}
+
+Driver license is Apache-2.0 (section [7]); copied code must be attributed.
+
+Repo usage surface actually needed (measured across the 6 importing test files):
+  symbols: CreateSuccessResponse 16, WriteError 12, T 9, NewOptions 9, New 9,
+           Mock 9, CreateWriteErrorsResponse 9, CreateCommandErrorResponse 3,
+           CommandError 3
+  mtest.T members: AddMockResponses 18, Run 9, Client 9, GetAllStartedEvents 4,
+           GetStartedEvent 2, Fatalf 1 (embedded *testing.T)
+  NOT used anywhere: Coll, DB, Options, Close, ClearMockResponses, RunOpts,
+           failpoints, GetSucceededEvent
+  all 9 NewOptions() calls are identical: .ClientType(mtest.Mock) only
+  WriteError fields set: Index, Code, Message (codes 11000/121/66/61/13/2;
+           indexes 0/1/7/99). CommandError: only Code + Message.
+
+================================================================================
+[17] bsontype -> bson is NOT a plain rename: constants gain a Type prefix
+================================================================================
+$ grep -rho 'bsontype\.[A-Za-z0-9_]*' --include='*.go' . | sort -u
+bsontype.Array
+bsontype.CodeWithScope
+bsontype.EmbeddedDocument
+bsontype.Null
+bsontype.Type
+
+$ grep -n 'Array\|EmbeddedDocument\|Null\|CodeWithScope' v1.17.9/bson/bsontype/bsontype.go
+17:	EmbeddedDocument Type = 0x03
+18:	Array            Type = 0x04
+24:	Null             Type = 0x0A
+29:	CodeWithScope    Type = 0x0F
+=> v1 bsontype names carry NO prefix.
+
+$ sed -n '39,50p' v2@v2.10.1/bson/types.go
+const (
+	TypeDouble           Type = 0x01
+	TypeString           Type = 0x02
+	TypeEmbeddedDocument Type = 0x03
+	TypeArray            Type = 0x04
+	...
+	TypeNull             Type = 0x0A
+=> v2 merged them into bson WITH a Type prefix.
+
+$ grep -rn 'TypeArray\|TypeNull' v1.17.9/bson/*.go
+bson/types.go:18:	TypeArray            = bsontype.Array
+bson/types.go:24:	TypeNull             = bsontype.Null
+=> v1's bson package already exposed the prefixed aliases.
+
+CORRECT REWRITE RULES:
+  bsontype.Array            -> bson.TypeArray
+  bsontype.EmbeddedDocument -> bson.TypeEmbeddedDocument
+  bsontype.Null             -> bson.TypeNull
+  bsontype.CodeWithScope    -> bson.TypeCodeWithScope
+  bsontype.Type             -> bson.Type        (the type itself, NO prefix)
+
+A naive `bsontype.X -> bson.X` rule would produce undefined symbols. Contrast
+with primitive.X -> bson.X, which IS a plain rename.
+
+================================================================================
+[18] v2 has no SetDeployment setter; AddResponses confirmed
+================================================================================
+$ grep -c 'func (c \*ClientOptions) SetDeployment' v2@v2.10.1/mongo/options/clientoptions.go
+0
+$ grep -n 'func (md \*MockDeployment) AddResponses' v2@v2.10.1/x/mongo/driver/drivertest/opmsg_deployment.go
+214:func (md *MockDeployment) AddResponses(responses ...bson.D) {
+=> a repo-owned mock harness must assign the exported Deployment field directly.
+
+================================================================================
+[14] SetConnectTimeout(0) = "no added dial timeout" on BOTH lines (source-verified)
+================================================================================
+Closes the design-spec risk row for common/community_client.go:84 (baseline a6f2f3c
+line numbering; the `!timeout` branch, now inside buildClientOptions).
+Scope limit: this is a reading of the two implementations, NOT a live dial
+experiment against a black-holed address (see [10]).
+All commands below run from the module cache root recorded in the header.
+
+$ grep -n 'connectTimeout != 0' mongo-driver@v1.17.9/x/mongo/driver/topology/connection.go mongo-driver/v2@v2.10.1/x/mongo/driver/topology/pool.go mongo-driver/v2@v2.10.1/x/mongo/driver/topology/connection.go
+mongo-driver@v1.17.9/x/mongo/driver/topology/connection.go:212:	if c.config.connectTimeout != 0 {
+mongo-driver/v2@v2.10.1/x/mongo/driver/topology/pool.go:1232:		if p.connectTimeout != 0 {
+=> one guard per driver line. In v2 it lives in pool.go; v2's connection.go has none.
+
+$ sed -n '201,215p' mongo-driver@v1.17.9/x/mongo/driver/topology/connection.go
+	// dialCtx is equal to handshakeCtx if connectTimeoutMS=0. Otherwise, it is derived from handshakeCtx so the
+	// cancellation still applies but with an added timeout to ensure the connectTimeoutMS option is applied to socket
+	// establishment and the TLS handshake as a whole. This is created outside of the connectContextMutex lock to avoid
+	// holding the lock longer than necessary.
+	c.connectContextMutex.Lock()
+	var handshakeCtx context.Context
+	handshakeCtx, c.cancelConnectContext = context.WithCancel(ctx)
+	c.connectContextMutex.Unlock()
+
+	dialCtx := handshakeCtx
+	var dialCancel context.CancelFunc
+	if c.config.connectTimeout != 0 {
+		dialCtx, dialCancel = context.WithTimeout(handshakeCtx, c.config.connectTimeout)
+		defer dialCancel()
+	}
+
+$ sed -n '1222,1236p' mongo-driver/v2@v2.10.1/x/mongo/driver/topology/pool.go
+		// Pass the createConnections context to connect to allow pool close to
+		// cancel connection establishment so shutdown doesn't block indefinitely if
+		// connectTimeout=0.
+		//
+		// Per the specifications, an explicit value of connectTimeout=0 means the
+		// timeout is "infinite".
+
+		var cancel context.CancelFunc
+
+		connctx := context.Background()
+		if p.connectTimeout != 0 {
+			connctx, cancel = context.WithTimeout(ctx, p.connectTimeout)
+		}
+
+		err := conn.connect(connctx)
+
+$ sed -n '251,252p' mongo-driver/v2@v2.10.1/x/mongo/driver/topology/connection.go
+	// dialCtx is equal to handshakeCtx if connectTimeoutMS=0. Otherwise, it is derived from handshakeCtx so the
+	// cancellation still applies but with an added timeout to ensure the connectTimeoutMS option is applied to socket
+=> v2 keeps the explanatory comment in connection.go, but the branch it describes
+   moved to pool.go (the grep above finds no guard in v2's connection.go).
+
+CONCLUSION: on both lines the timeout context is created only when the configured
+value is non-zero, so SetConnectTimeout(0) keeps meaning "no added dial timeout"
+after the flip. The risk-table row is closed as source-verified (evidence A16),
+not as observed runtime behaviour.
+
+================================================================================
+[19] Decode type mapping is a SEPARATE anchor class from byte-identity corpora
+================================================================================
+Added 2026-11-25 on branch feat-948-driver-v2-flip, after the flip. The design
+phase anchored ENCODING only (the L4 golden corpora assert marshal round-trip
+bytes) and never considered DECODE type mapping: the Go type a decoder picks for
+a nested subdocument when the destination is interface{} / a map element.
+
+WHY THE CORPORA STAYED GREEN: oplog.ParsedLog's fields are explicitly typed
+(bson.D, bson.M, bson.Raw), so decoding them exercises no dynamic type choice.
+The regression only surfaces where a nested document lands in an interface{} and
+production code then asserts .(bson.M) on it.
+
+$ git grep -n '\.(bson\.M)' 9155096 -- '*.go' | grep -v '^9155096:tools/' | wc -l
+15
+=> 15 .(bson.M) assertion sites in the main module at the pre-flip commit
+   9155096 (tools/ excluded; the same grep at HEAD returns 19 because the fix
+   added anchor assertions). Four tests went red after the flip:
+     oplog.TestConvertEvent2Oplog
+     oplog.TestConvertEvent2Oplog_TruncatedArrays
+     collector/docsyncer.TestDocumentReaderFieldProjection
+     tunnel.TestKafkaWriter
+
+CROSS-DRIVER PROBE (controller output, reproduced verbatim):
+v1 bson.M target        -> o is primitive.M
+v1 map target           -> o is map[string]interface {}
+v2 DefaultDocumentM    bson.M target -> o is bson.M
+v2 DefaultDocumentM    map target    -> o is bson.M
+v2 DefaultDocumentMap  bson.M target -> o is map[string]interface {}
+v2 DefaultDocumentMap  map target    -> o is map[string]interface {}
+v2 (no option)         bson.M target -> o is bson.D
+v2 (no option)         map target    -> o is bson.D
+v2 struct bson.M field  -> O is bson.M
+
+READING OF THE PROBE:
+  v1                     nested type follows the destination container
+                         (bson.M -> primitive.M, plain map -> plain map)
+  v2 DefaultDocumentM    forces bson.M for both map-shaped destinations
+  v2 DefaultDocumentMap  forces map[string]interface{} for both
+  v2 with no option      bson.D for both
+=> no single global v2 mode reproduces v1's per-container rule.
+
+REFUTED REMEDY (by experiment, not by assumption): the initially approved fix was
+an unconditional Decoder.DefaultDocumentM(). It forces bson.M nesting even inside
+bson.D destinations, which NEWLY broke
+  - executor.TestLazyWriters/bulk/v2 — "diff field is not bson.D"; the v2-diff
+    path asserts .(bson.D) on the nested diff (oplog/oplog.go). This test passed
+    at baseline, so the approved remedy was itself a regression;
+  - DDL field ordering in oplog/change_stream_event.go — dropIndexes index
+    elements and refineCollectionShardKey key order, because bson.M is unordered.
+
+SHIPPED REMEDY: common/bson_decode.go (package utils) uses the PUBLIC
+Decoder.SetRegistry with per-container decoders that re-decode each concrete
+document destination with the matching v2 mode:
+  bson.M destination                 -> DefaultDocumentM()   (nested bson.M)
+  bson.D destination                 -> driver default       (nested bson.D, order kept)
+  map[string]interface{} destination -> DefaultDocumentMap() (nested plain maps)
+Sub-decoders use the driver's standard registry, so there is no recursion. The
+WHY comment in that file records the rationale; UnmarshalExtJSON routes through
+the same registry because v2's bson.UnmarshalExtJSON has the same regression.
+
+FURTHER REGRESSION FOUND AND FIXED: the helper initially did not reject BSON
+Undefined into document-container fields, which v1 rejected (v2 silently decodes
+it to a zero value). rejectUndefined in common/bson_decode.go restores the v1
+error for bson.D / bson.M / plain-map destinations. Nested undefined ELEMENTS
+(interface{} destinations) stay accepted, matching v1 — the golden corpus's
+rich_bson_types case relies on that.
+
+ANCHORS NOW IN THE TREE: common/bson_decode_test.go
+  TestUnmarshalBSONNestedDocumentType — decodes a document with a nested
+    subdocument into bson.M, map[string]interface{}, bson.D and a mixed
+    bson.D+bson.M struct, asserting each nested dynamic type.
+  TestUnmarshalBSONRejectsUndefined — pins the v1 rejection above, including the
+    nested-element case that must stay accepted.
+
+CONCLUSION: byte-identity corpora cover ENCODING only. A decode-type-mapping
+anchor is a separate required anchor class for a driver migration: decode a
+document with nested subdocuments into bson.M, bson.D and map[string]interface{}
+and assert the nested dynamic types. Recorded as evidence A21; the design's L4
+section and risk table carry the corresponding addendum.
+
+================================================================================
+[20] G3 version-matrix run on the migrated code (driver v2.10.1)
+================================================================================
+Method: fresh isolated single-node replica sets on ports 290xx (prefix msg3-*),
+created and removed for this run; the registered mshake-*/mstest*/msdocdb*
+fixtures were left untouched. Subset =
+  ./oplog ./executor ./common ./collector/ckpt ./collector/reader
+  ./collector/docsyncer ./tunnel/...
+
+| Target   | Scope  | exit | ok pkgs | FAIL pkgs                          |
+|----------|--------|------|---------|------------------------------------|
+| 4.4.30   | FULL   | 1    | 16      | coordinator, common, executor, oplog |
+| 5.0.33   | subset | 1    | 6       | oplog, executor                    |
+| 6.0.28   | subset | 1    | 6       | oplog, executor                    |
+| 7.0.48   | subset | 0    | 8       | -                                  |
+| 8.0.4    | subset | 0    | 8       | -                                  |
+| 8.0.10   | FULL   | 0    | 20      | -                                  |
+
+No failure reproduced on the 7.0 baseline with the same migrated code, so none
+is a migration regression.
+
+Failure attribution on 4.4 (the new floor):
+- collector/coordinator TestSelectSyncMode: ENVIRONMENT, not version. A fresh
+  cluster has an empty db list; common/change_stream.go:82 errors. Passes on the
+  established 7.0 cluster and on a SEEDED 4.4 cluster. Secondary latent test bug:
+  utils_test.go:667 does fullBeginTs.(bson.Raw) without guarding on err, so an
+  assert failure turns into a panic.
+- common TestCommonFunctions / TestRawResultCallers: Location40415
+  "BSON field 'create.timeseries' is an unknown field" — timeseries is 5.0+.
+- oplog TestConvertEvent2Oplog: InvalidOptions/72
+  "The field 'changeStreamPreAndPostImages' is not a valid collection option"
+  (6.0+), plus "no expireAfterSeconds or hidden field".
+- executor TestDDLReplayResolvesTargetByNamespace/dropIndexes and oplog
+  :1092/:1094: **PRODUCT LIMITATION, not a test bug.** Non-DocumentDB DDL replay
+  uses applyOps with a command op (executor/db_writer.go:324). On 4.4/5.0/6.0
+  applyOps of {op:"c",o:{dropIndexes:...}} returns ok but SILENTLY NO-OPS; on
+  7.0+ it actually drops the index. So DDL dropIndexes replay does not work
+  below 7.0 regardless of driver version.
+
+Driver floor verified empirically (not just from source constants):
+| Server        | wire | Result                                                    |
+|---------------|------|-----------------------------------------------------------|
+| 4.0.28 (29040)| 7    | PING_ERR: ...requires at least 9 (MongoDB 4.4)             |
+| 4.2.24 (29042)| 8    | PING_ERR: ...requires at least 9 (MongoDB 4.4)             |
+| 4.4.30 (29044)| 9    | PING_OK, HELLO maxWireVersion=9                            |
+
+Coverage caveats (must travel with any "ok" above):
+- For EVERY target, MONGOSHAKE_TEST_URL_SHARDING and _CONFIG_SERVER pointed at
+  an isolated 7.0 mongos/config server (29018/29020). Sharded and config-server
+  paths were therefore NOT verified on the target version.
+- 5.0 / 6.0 / 7.0 / 8.0.4 ran the subset only, not the full suite.
+- The suite is not version-gated: tests requiring 5.0+/6.0+/7.0+ features fail
+  on older servers instead of skipping. A green full suite is currently only
+  achievable on 7.0+.
+
+================================================================================
+[21] G4 upgrade-takeover verification (v1 writes state, v2 takes over, and back)
+================================================================================
+Topology: fresh msg4-src / msg4-tgt containers (removed afterwards). Both
+collectors launched with `go run ./cmd/collector` — never a prebuilt binary.
+v1 side ran from a temporary worktree on support/driver-v1 (removed afterwards).
+
+Four end-to-end legs, each covering both lazy and eager decode paths:
+  a1 v1 -> v2 (forward), a3 v1 -> v2 variant
+  a2 v2 -> v1 (reverse), a4 v2 -> v1 variant
+Expected final count 12000 + 500 + 100 - 10 = 12590.
+
+Result, all four legs:
+  src=12590 tgt=12590 identical=True dup_ids=0
+  sha_src=62aa6eb965b0 sha_tgt=62aa6eb965b0  PASS
+Canonical extended JSON byte-identical between source and target; zero duplicate
+_ids. v2 resumed exactly from the v1-written `ckpt` and selected `incr` — it did
+not rescan and did not drop the target. The 512 spool entries written by v1
+carried real data.
+
+Reverse direction (v2 writes, v1 takes over) also PASS, 12590/12590 identical.
+
+Cross-version decode harness: each side's real production parser read the other
+side's spool (183 + 184 entries, including applyOps, v2-diff and rich BSON types).
+Lazy and eager: 0 decode errors, 0 output line differences, including the nested
+Go type tree.
+
+ONE FAILURE, ATTRIBUTED AS PRE-EXISTING (not a migration regression):
+  b1: restart onto an UN-DRAINED spool (v1 writes, v2 takes over) hangs at
+      "store disk and no apply", disk_read_count=0, target frozen.
+  b2: v1 -> v1 control on the same undrained-spool shape FAILS IDENTICALLY.
+Root cause: `StartDiskApply()` has exactly one production call site,
+`collector/coordinator/replication.go:376`, inside the document-replication
+completion path. A restart whose checkpoint carries a spool name always selects
+`incr` (collector/coordinator/utils.go), so that call is never reached and the
+spool is never drained.
+Controller verification: `grep -rn StartDiskApply` confirms the single call site;
+collector/checkpoint.go, coordinator/replication.go and spool/pebble.go are
+byte-identical across the two branches; coordinator/utils.go differs ONLY by the
+import-path rewrite, so its logic is unchanged. The defect predates the migration.
+NOT FIXED here — out of scope for a driver migration; needs its own issue.
