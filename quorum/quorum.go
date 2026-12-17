@@ -214,8 +214,14 @@ func makeSessionWithContext(ctx context.Context, uri string) (*utils.MongoCommun
 	if err != nil {
 		return nil, err
 	}
-	opts := options.Client().ApplyURI(encoded).SetReadPreference(readpref.Primary()).
-		SetConnectTimeout(20 * time.Minute)
+	// This session builds its own client instead of going through
+	// utils.NewMongoCommunityConn, so it must install the v1-restoring registry
+	// itself: driver v2 decodes every nested document as bson.D, while v1
+	// propagated the destination container's type. The client registry covers
+	// driver-mediated decodes (SingleResult.Decode, Cursor.Decode/All);
+	// package-level bson.Unmarshal is covered by utils.UnmarshalBSON (#948).
+	opts := options.Client().ApplyURI(encoded).SetRegistry(utils.V1DecodeRegistry()).
+		SetReadPreference(readpref.Primary()).SetConnectTimeout(20 * time.Minute)
 	if conf.Options.MongoSslRootCaFile != "" {
 		tlsCfg, err := utils.NewChainVerifyingTLSConfig(conf.Options.MongoSslRootCaFile)
 		if err != nil {

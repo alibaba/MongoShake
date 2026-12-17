@@ -169,7 +169,7 @@ func (ds *DocumentSplitter) Run() error {
 		for i, keyDoc := range res.SplitKeys {
 			// check key == conf.Options.FullSyncReaderParallelIndex
 			doc := bson.M{}
-			err := bson.Unmarshal(keyDoc, &doc)
+			err := utils.UnmarshalBSON(keyDoc, &doc)
 			if err != nil {
 				l.Logger.Panicf("splitter[%s] unmarshal doc [%v] failed: %v", ds, keyDoc, err)
 			}

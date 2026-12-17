@@ -217,3 +217,32 @@ func TestBecomeMasterWithContextCancelDuringBlockedIO(t *testing.T) {
 		t.Fatal("blocked Mongo operation ignored cancellation (ctx not threaded to Mongo ops)")
 	}
 }
+
+// TestMakeSessionClientRestoresV1Nesting pins the v1-restoring registry on
+// quorum's OWN client construction. makeSessionWithContext builds a client
+// directly instead of going through utils.NewMongoCommunityConn, so the common
+// anchor (utils.TestClientDecodeNestedDocumentType) does not cover it: removing
+// SetRegistry here leaves that anchor and the whole quorum package green.
+// Without it, driver-mediated decodes on this session fall back to v2's "every
+// nested document is bson.D" rule (#948).
+func TestMakeSessionClientRestoresV1Nesting(t *testing.T) {
+	ctx := context.Background()
+	conn, err := makeSessionWithContext(ctx, unit_test_common.TestUrl)
+	require.NoError(t, err)
+
+	dbName := fmt.Sprintf("ut_quorum_nesting_%d", time.Now().UnixNano())
+	db := conn.Client.Database(dbName)
+	t.Cleanup(func() {
+		_ = db.Drop(context.Background())
+		conn.Close()
+	})
+	coll := db.Collection("nesting")
+	_, err = coll.InsertOne(ctx, bson.M{"_id": int32(1), "o": bson.M{"a": int32(1)}})
+	require.NoError(t, err)
+
+	var m bson.M
+	require.NoError(t, coll.FindOne(ctx, bson.M{"_id": int32(1)}).Decode(&m))
+	nested, ok := m["o"].(bson.M)
+	require.Truef(t, ok, "quorum session client must restore v1 nesting, got %T", m["o"])
+	require.Equal(t, int32(1), nested["a"])
+}

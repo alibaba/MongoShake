@@ -144,7 +144,7 @@ func (p *Persister) Inject(input []byte) {
 		return
 	case utils.VarIncrSyncReaderDebugPrint:
 		var test interface{}
-		err := bson.Unmarshal(input, &test)
+		err := utils.UnmarshalBSON(input, &test)
 		if err != nil {
 			l.Logger.Errorf("unmarshal failed: %v", err)
 			return
