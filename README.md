@@ -98,7 +98,8 @@ an older server fails every operation with
 If you run MongoDB 3.6, 4.0 or 4.2, use the **`support/driver-v1`** branch, which
 stays on the v1 driver. That branch accepts data-correctness and security fixes
 only, not new features. Those server versions are themselves past MongoDB's
-official end-of-life, so please plan a server upgrade.
+official end-of-life, so please plan a server upgrade. See [BRANCHES.md](BRANCHES.md)
+for the support policy and the backport workflow.
 
 Two further notes:
 
