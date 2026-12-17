@@ -91,7 +91,7 @@ func (cc *CheckpointContext) UnmarshalBSON(data []byte) error {
 		OplogDiskQueueFinishTs bson.RawValue `bson:"oplog_disk_queue_apply_finish_ts"`
 		FullFinishTs           bson.RawValue `bson:"full_finish_ts"`
 	}
-	if err := bson.Unmarshal(data, &aux); err != nil {
+	if err := utils.UnmarshalBSON(data, &aux); err != nil {
 		return err
 	}
 	ts, err := decodeCheckpointTimestamp(aux.Timestamp)

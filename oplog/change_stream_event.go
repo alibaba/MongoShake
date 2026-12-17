@@ -8,6 +8,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	utils "github.com/alibaba/MongoShake/v2/common"
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
 
@@ -190,7 +191,7 @@ func overlappingUpdatedField(updatedFields bson.M, field string) (string, bool) 
 
 func ConvertEvent2Oplog(input []byte, fullDoc bool) (*PartialLog, error) {
 	event := new(Event)
-	if err := bson.Unmarshal(input, event); err != nil {
+	if err := utils.UnmarshalBSON(input, event); err != nil {
 		return nil, fmt.Errorf("unmarshal raw bson[%s] failed: %v", input, err)
 	}
 

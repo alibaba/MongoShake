@@ -218,6 +218,15 @@ func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readC
 		return nil, err
 	}
 
+	// Driver v2 decodes EVERY nested document as bson.D, while v1 propagated the
+	// destination container's type (bson.M -> nested bson.M, bson.D -> nested
+	// bson.D). Production code asserts on that nesting for driver-decoded
+	// documents (ckpt's anchor guard reads listCollections/listIndexes, quorum
+	// reads currentOp). The client registry covers SingleResult.Decode and
+	// Cursor.Decode/All; it does NOT affect package-level bson.Unmarshal, which
+	// UnmarshalBSON/UnmarshalExtJSON handle separately. Both are needed (#948).
+	clientOps.SetRegistry(V1DecodeRegistry())
+
 	// read concern
 	rc, err := readConcernFor(readConcern)
 	if err != nil {

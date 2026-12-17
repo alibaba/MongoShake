@@ -8,6 +8,8 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/x/bsonx/bsoncore"
+
+	utils "github.com/alibaba/MongoShake/v2/common"
 )
 
 // ParseRaw decodes oplog metadata while borrowing CRUD payloads from input.
@@ -51,7 +53,7 @@ func ParseRaw(input []byte) (*PartialLog, error) {
 	}
 	metadata = finishDocument(metadata)
 	log := &PartialLog{}
-	if err := bson.Unmarshal(metadata, &log.ParsedLog); err != nil {
+	if err := utils.UnmarshalBSON(metadata, &log.ParsedLog); err != nil {
 		return nil, err
 	}
 	switch log.Operation {
@@ -61,7 +63,7 @@ func ParseRaw(input []byte) (*PartialLog, error) {
 			return log, nil
 		}
 	}
-	return log, bson.Unmarshal(input, &log.ParsedLog)
+	return log, utils.UnmarshalBSON(input, &log.ParsedLog)
 }
 
 // Raw.Validate only checks the current document's element boundaries. Validate
@@ -131,7 +133,7 @@ func (log *ParsedLog) QueryValue() interface{} {
 func (log *ParsedLog) MaterializeObject() error {
 	if log.Object == nil && log.objectRaw != nil {
 		var object bson.D
-		if err := bson.Unmarshal(log.objectRaw, &object); err != nil {
+		if err := utils.UnmarshalBSON(log.objectRaw, &object); err != nil {
 			return err
 		}
 		log.Object = object
@@ -251,7 +253,7 @@ func (log *ParsedLog) updateValue(c v2Converter) (interface{}, error) {
 	if version, ok := log.ObjectKey("$v").(int32); ok && version == 2 {
 		object := log.Object
 		if object == nil && log.objectRaw != nil {
-			if err := bson.Unmarshal(log.objectRaw, &object); err != nil {
+			if err := utils.UnmarshalBSON(log.objectRaw, &object); err != nil {
 				return nil, err
 			}
 		}
@@ -318,7 +320,7 @@ func (log ParsedLog) MarshalJSON() ([]byte, error) {
 		return nil, err
 	}
 	if log.Query == nil && log.queryRaw != nil {
-		if err := bson.Unmarshal(log.queryRaw, &log.Query); err != nil {
+		if err := utils.UnmarshalBSON(log.queryRaw, &log.Query); err != nil {
 			return nil, err
 		}
 	}

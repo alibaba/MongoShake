@@ -214,7 +214,7 @@ func (or *OplogReader) NextOplog() (log *oplog.GenericOplog, err error) {
 	}
 
 	log = &oplog.GenericOplog{Raw: raw, Parsed: new(oplog.PartialLog)}
-	if err = bson.Unmarshal(raw, log.Parsed); err != nil {
+	if err = utils.UnmarshalBSON(raw, log.Parsed); err != nil {
 		return nil, err
 	}
 	return log, nil

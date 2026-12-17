@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	utils "github.com/alibaba/MongoShake/v2/common"
 )
 
 func lazyFixture(t testing.TB, op string, object, query interface{}) []byte {
@@ -137,7 +139,11 @@ func TestParseRawFallbackAndErrors(t *testing.T) {
 		_, err = ParseRaw(raw)
 		require.Error(t, err)
 		var eager ParsedLog
-		require.Error(t, bson.Unmarshal(raw, &eager))
+		// Assert against the PRODUCTION eager decoder (utils.UnmarshalBSON,
+		// used by newOplogParser in collector/syncer.go), not the driver's
+		// native bson.Unmarshal: v2's native decoder silently accepts
+		// undefined into bson.D, while the helper restores v1's rejection.
+		require.Error(t, utils.UnmarshalBSON(raw, &eager))
 	}
 	for _, object := range []interface{}{nil, bson.D{}} {
 		raw := lazyFixture(t, "i", object, nil)

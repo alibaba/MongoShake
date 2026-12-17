@@ -207,8 +207,21 @@ func ExactlyMatch(first, second interface{}) bool {
 
 	switch o := first.(type) {
 	case bson.M: // recursive
+		// second may arrive as either map form: the unnamed map[string]interface{}
+		// or the named bson.M (utils.UnmarshalBSON restores v1's bson.M nesting, and
+		// bson.M does not satisfy an assertion to the unnamed type). Accept both so
+		// the per-key comparison still runs. bson.D cannot reach this branch: the
+		// Kind() guard above rejects a slice against first's map Kind.
+		var v map[string]interface{}
+		var ok bool
+		switch s := second.(type) {
+		case bson.M:
+			v, ok = s, true
+		case map[string]interface{}:
+			v, ok = s, true
+		}
 		for key := range o {
-			if v, ok := second.(map[string]interface{}); ok && !ExactlyMatch(o[key], v[key]) {
+			if ok && !ExactlyMatch(o[key], v[key]) {
 				return false
 			}
 		}

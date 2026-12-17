@@ -213,8 +213,11 @@ func buildQuorumClientOptions(encoded string) (*options.ClientOptions, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := options.Client().ApplyURI(workingURL).SetReadPreference(readpref.Primary()).
-		SetConnectTimeout(20 * time.Minute)
+	// This session builds its own client instead of going through
+	// utils.NewMongoCommunityConn, so it must install the v1-restoring registry
+	// itself (#948).
+	opts := options.Client().ApplyURI(workingURL).SetRegistry(utils.V1DecodeRegistry()).
+		SetReadPreference(readpref.Primary()).SetConnectTimeout(20 * time.Minute)
 	if err := utils.ApplyMongoTLS(opts, originalTLSEnabled, tlsConfig); err != nil {
 		return nil, err
 	}
