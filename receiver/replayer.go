@@ -1,8 +1,6 @@
 package replayer
 
 import (
-	"go.mongodb.org/mongo-driver/v2/bson"
-
 	utils "github.com/alibaba/MongoShake/v2/common"
 	module "github.com/alibaba/MongoShake/v2/modules"
 	"github.com/alibaba/MongoShake/v2/oplog"
@@ -121,7 +119,7 @@ func (er *ExampleReplayer) handler() {
 		oplogs := make([]oplog.ParsedLog, len(msg.message.RawLogs))
 		for i, raw := range msg.message.RawLogs {
 			oplogs[i] = oplog.ParsedLog{}
-			if err := bson.Unmarshal(raw, &oplogs[i]); err != nil {
+			if err := utils.UnmarshalBSON(raw, &oplogs[i]); err != nil {
 				// impossible switch, need panic and exit
 				l.Logger.Panicf("unmarshal oplog[%v] failed[%v]", raw, err)
 				return

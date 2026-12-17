@@ -49,3 +49,21 @@ func TestExactlyMatchKindsAndValues(t *testing.T) {
 	assert.True(t, ExactlyMatch(float64(1), float64(1)))
 	assert.False(t, ExactlyMatch(float64(1), float64(2)))
 }
+
+func TestExactlyMatchBsonM(t *testing.T) {
+	assert.True(t, ExactlyMatch(bson.M{"a": "x", "b": "y"}, bson.M{"a": "x", "b": "y"}))
+	assert.False(t, ExactlyMatch(bson.M{"a": "x"}, bson.M{"a": "z"}))
+
+	// The unnamed map form still matches callers that build documents by hand.
+	assert.True(t, ExactlyMatch(bson.M{"a": "x"}, map[string]interface{}{"a": "x"}))
+	assert.False(t, ExactlyMatch(bson.M{"a": "x"}, map[string]interface{}{"a": "z"}))
+
+	// Nested documents recurse.
+	assert.True(t, ExactlyMatch(bson.M{"p": bson.M{"city": "hz"}}, bson.M{"p": bson.M{"city": "hz"}}))
+	assert.False(t, ExactlyMatch(bson.M{"p": bson.M{"city": "hz"}}, bson.M{"p": bson.M{"city": "bj"}}))
+
+	// Only the first operand's keys are visited: extra second-operand keys are
+	// ignored, while a key missing from second fails against nil.
+	assert.True(t, ExactlyMatch(bson.M{"a": "x"}, bson.M{"a": "x", "b": "y"}))
+	assert.False(t, ExactlyMatch(bson.M{"a": "x", "b": "y"}, bson.M{"a": "x"}))
+}

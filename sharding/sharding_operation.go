@@ -286,8 +286,8 @@ func buildChunkMap(shardMap map[string]string, idx *collectionIndex, chunks []Ch
 				i, meta.ns, chunk.Min == nil, chunk.Max == nil)
 		}
 		var minD, maxD bson.D
-		errMin := bson.Unmarshal(*chunk.Min, &minD)
-		errMax := bson.Unmarshal(*chunk.Max, &maxD)
+		errMin := utils.UnmarshalBSON(*chunk.Min, &minD)
+		errMax := utils.UnmarshalBSON(*chunk.Max, &maxD)
 		if errMin != nil || errMax != nil {
 			return nil, fmt.Errorf("buildChunkMap chunk[%v] of %v has illegal min/max. errMin[%v] errMax[%v]",
 				i, meta.ns, errMin, errMax)
