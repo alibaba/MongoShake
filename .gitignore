@@ -37,3 +37,6 @@ AGENTS.md
 
 # Local-only test env vars (see docs/refactor-test-config-env-vars.md)
 .env.test
+
+# Local-only test env file (see unit_test_common/test_env.example)
+unit_test_common/test_env.local
