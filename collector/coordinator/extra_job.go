@@ -2,7 +2,9 @@ package coordinator
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -10,6 +12,7 @@ import (
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 const (
@@ -82,6 +85,9 @@ func (cui *CheckUniqueIndexExistsJob) innerRun() error {
 	}()
 
 	for i, source := range cui.urls {
+		if source == nil {
+			return errors.New(formatExtraJobConnectError(cui.Name(), source, errors.New("nil source")))
+		}
 		conn, err := utils.NewMongoCommunityConn(source.URL, utils.VarMongoConnectModeSecondaryPreferred, true,
 			utils.ReadWriteConcernMajority, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
 		if err != nil {
@@ -89,8 +95,7 @@ func (cui *CheckUniqueIndexExistsJob) innerRun() error {
 			// to abort a shard_by_object_id configuration that a unique index makes
 			// unsafe. Returning nil here would leave the guard silently disabled for
 			// the rest of the run.
-			return fmt.Errorf("extra job[%s] connect source[%v] failed: %v",
-				cui.Name(), utils.BlockMongoUrlPassword(source.URL, "***"), err)
+			return errors.New(formatExtraJobConnectError(cui.Name(), source, err))
 		}
 		conns[i] = conn
 	}
@@ -124,8 +129,8 @@ func (cui *CheckUniqueIndexExistsJob) checkOnce(conns []*utils.MongoCommunityCon
 			cursor, err := conns[i].Client.Database(ns.Database).Collection(ns.Collection).
 				Indexes().List(context.Background())
 			if err != nil {
-				l.Logger.Errorf("extra job[%s] list indexes for [%s.%s] failed: %v",
-					cui.Name(), ns.Database, ns.Collection, err)
+				l.Logger.Errorf("extra job[%s] list indexes for [%s.%s] failed: %s",
+					cui.Name(), ns.Database, ns.Collection, extraJobConnectErrorKind(err))
 				continue
 			}
 			for cursor.Next(context.Background()) {
@@ -142,7 +147,7 @@ func (cui *CheckUniqueIndexExistsJob) checkOnce(conns []*utils.MongoCommunityCon
 					cursor.Close(context.Background())
 					return fmt.Errorf("extra job[%s] with source[%v] query "+
 						"collection[%s - %s] find unique[%v]", cui.Name(),
-						utils.BlockMongoUrlPassword(source.URL, "***"),
+						extraJobSourceIdentifier(source),
 						ns.Database, ns.Collection, cursor.Current)
 				}
 			}
@@ -159,4 +164,49 @@ func (cui *CheckUniqueIndexExistsJob) Run() {
 	if err != nil {
 		l.Logger.Panicf("%v", err)
 	}
+}
+
+// extraJobSourceIdentifier names a source without exposing its credentials or query
+// options. A configured replica-set name is preferred because operators can correlate
+// it with their topology; otherwise only the validated host list is reported.
+func extraJobSourceIdentifier(source *utils.MongoSource) string {
+	if source == nil {
+		return "<mongo-source>"
+	}
+	if name := strings.TrimSpace(source.ReplicaName); name != "" {
+		return name
+	}
+	return utils.SafeMongoTargetForURL(source.URL)
+}
+
+// extraJobConnectErrorKind reports only the error category so driver details that may
+// echo a URI or query secrets never reach logs or returned errors.
+func extraJobConnectErrorKind(err error) string {
+	if err == nil {
+		return "unknown"
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	}
+	var cmdErr mongo.CommandError
+	if errors.As(err, &cmdErr) {
+		return fmt.Sprintf("CommandError code=%d name=%s", cmdErr.Code, cmdErr.Name)
+	}
+	var serverErr mongo.ServerError
+	if errors.As(err, &serverErr) {
+		return "ServerError"
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return "network error"
+	}
+	return fmt.Sprintf("%T", err)
+}
+
+func formatExtraJobConnectError(jobName string, source *utils.MongoSource, err error) string {
+	return fmt.Sprintf("extra job[%s] connect source[%s] failed: %s",
+		jobName, extraJobSourceIdentifier(source), extraJobConnectErrorKind(err))
 }
