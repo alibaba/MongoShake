@@ -219,7 +219,16 @@ func NewExecutor(id int, batchExecutor *BatchGroupExecutor, MongoUrl string) *Ex
 func (exec *Executor) start() {
 	for toBeExecuted := range exec.batchBlock {
 		nimo.AssertTrue(len(toBeExecuted) != 0, "the size of being executed batch oplogRecords could not be zero")
-		for exec.doSync(toBeExecuted) != nil {
+		for {
+			syncErr := exec.doSync(toBeExecuted)
+			if syncErr == nil {
+				break
+			}
+			if isFatalError(syncErr) {
+				l.Logger.Crashf("Replay-%d Executor-%d doSync failed with fatal error: %v",
+					exec.batchExecutor.ReplayerId, exec.id, syncErr)
+				return
+			}
 			time.Sleep(time.Second)
 		}
 		// acknowledge all oplogRecords have been successfully executed
@@ -395,9 +404,11 @@ func transformPartialLog(partialLog *oplog.PartialLog, nsTrans *transform.Namesp
 				return nil, nil
 			}
 
-			// except field 'o'
+			// keep o and o2 as bson.D (o is transformed below, o2 holds the
+			// update/replace criteria and must not be converted to bson.M)
 			except := map[string]struct{}{
-				"o": {},
+				"o":  {},
+				"o2": {},
 			}
 			for i, ele := range ops {
 				// m, keys := oplog.ConvertBsonD2M(ele)

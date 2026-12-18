@@ -24,7 +24,7 @@ func (exec *Executor) ensureConnection() bool {
 	// reconnect if necessary
 	if exec.conn == nil || !exec.conn.IsGood() {
 		writeConcern := utils.ReadWriteConcernDefault
-		if conf.Options.FullSyncExecutorMajorityEnable {
+		if conf.Options.FullSyncExecutorMajorityEnable || conf.Options.IncrSyncExecutorMajorityEnable {
 			writeConcern = utils.ReadWriteConcernMajority
 		}
 
@@ -126,6 +126,15 @@ func (exec *Executor) execute(group *OplogsGroup) error {
 
 		// a few known error we can skip !! such as "ShardKeyNotFound" returned
 		// if mongoshake connected to MongoS
+		if isFatalError(err) {
+			l.Logger.Criticalf("Replay-%d, executor-%d, fatal error on namespace[%s] op[%s]: %v",
+				exec.batchExecutor.ReplayerId, exec.id, group.ns, group.op, err)
+			exec.dropConnection()
+			atomic.AddUint64(&exec.metricError, uint64(len(group.oplogRecords)))
+			exec.addNsMapMetric(group.ns, "e", len(group.oplogRecords))
+			return err
+		}
+
 		if exec.errorIgnore(err, group.ns, group.op) {
 			l.Logger.Infof("Replay-%d Discard known error[%v], It's acceptable", exec.batchExecutor.ReplayerId, err)
 			err = nil
@@ -170,6 +179,9 @@ func (exec *Executor) addOperationMetric(op string, count uint64) {
 // errorIgnore will ignore some known errors
 func (exec *Executor) errorIgnore(err error, ns, op string) bool {
 	if err == nil {
+		return false
+	}
+	if isFatalError(err) {
 		return false
 	}
 

@@ -509,6 +509,12 @@ func bsonDocToOplog(doc bson.D) (*ParsedLog, error) {
 				return nil, fmt.Errorf(opConvertErrorFmt, "b filed", "not a bool")
 			}
 			op.Upsert = b
+		case "isTimeseries":
+			b, ok := v.Value.(bool)
+			if !ok {
+				return nil, fmt.Errorf(opConvertErrorFmt, "isTimeseries field", "not a bool")
+			}
+			op.IsTimeseries = b
 		}
 	}
 

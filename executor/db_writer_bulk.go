@@ -27,34 +27,96 @@ type BulkWriter struct {
 }
 
 func (bw *BulkWriter) doInsert(database, collection string, metadata bson.E, oplogs []*OplogRecord, dupUpdate bool) (insertErr error) {
+	classifyMemo := make(map[string]writerClassResult)
 
 	var models []mongo.WriteModel
 	var modelOplogs []*OplogRecord
+	var viewlessDocs []bson.D
+	var viewlessRecs []*OplogRecord
+	hasTimeseries := strings.HasPrefix(collection, utils.VarSystemBucketsPrefix)
 	for _, log := range oplogs {
-		if log.original.partialLog.Operation == "i" &&
-			strings.HasSuffix(log.original.partialLog.Namespace, utils.VarSystemViewsCollection) {
+		pLog := log.original.partialLog
+		kind, err := classifyWriterOpMemo(bw.conn, pLog, database, collection, classifyMemo)
+		if err != nil {
+			return err
+		}
+		if kind == tsKindLegacy {
+			hasTimeseries = true
+		}
+		if kind == tsKindViewless {
+			hasTimeseries = true
+			doc, err := materializedLogObject(pLog)
+			if err != nil {
+				return err
+			}
+			viewlessDocs = append(viewlessDocs, doc)
+			viewlessRecs = append(viewlessRecs, log)
+			continue
+		}
+		if pLog.Operation == "i" &&
+			strings.HasSuffix(pLog.Namespace, utils.VarSystemViewsCollection) {
 			// zhongli: use applyOps directly, since we couldn't set
 			// {EnforceConstraints:false} outside the mongo server
-			l.Logger.Warnf("use 'applyOps' to handle insert op to ns[%v]", log.original.partialLog.Namespace)
+			l.Logger.Warnf("use 'applyOps' to handle insert op to ns[%v]", pLog.Namespace)
 			result := bw.conn.Client.Database("admin").RunCommand(
-				nil, bson.D{{Key: "applyOps", Value: []bson.D{applyOpsDoc(log.original.partialLog)}}})
+				nil, withWriteConcern(bson.D{{Key: "applyOps", Value: []bson.D{applyOpsDoc(pLog)}}}))
 			if result.Err() != nil {
 				return result.Err()
 			}
 		} else {
-			models = append(models, mongo.NewInsertOneModel().SetDocument(log.original.partialLog.ObjectValue()))
+			models = append(models, mongo.NewInsertOneModel().SetDocument(pLog.ObjectValue()))
 			modelOplogs = append(modelOplogs, log)
 			l.Logger.Debugf("bulk_writer: insert org_oplog:%v insert_doc:%v",
-				log.original.partialLog, log.original.partialLog.ObjectValue())
+				pLog, pLog.ObjectValue())
 		}
 	}
 
+	if len(viewlessDocs) > 0 {
+		if err := rawInsertDocs(bw.conn, database, collection, viewlessDocs, false); err != nil {
+			if isFatalError(err) || isWriteConcernError(err) {
+				return err
+			}
+			dupIdx, realErr := utils.ClassifyBulkWriteErrors(err)
+			if realErr != nil || len(dupIdx) == 0 {
+				return err
+			}
+			failed := make([]*OplogRecord, 0, len(dupIdx))
+			for _, idx := range dupIdx {
+				if idx < 0 || idx >= len(viewlessRecs) {
+					return err
+				}
+				failed = append(failed, viewlessRecs[idx])
+			}
+			switch {
+			case overlapWindowSkipEnabled(bw.fullFinishTs, parseLastTimestamp(viewlessRecs)) &&
+				allDupErrorsOnIDIndex(err):
+				RecordDuplicatedOplog(bw.conn, collection, failed)
+			case dupUpdate:
+				RecordDuplicatedOplog(bw.conn, collection, failed)
+				l.Logger.Debugf("Duplicated document found. reinsert or update to [%s] [%s]", database, collection)
+				if err := bw.doUpdateOnInsert(database, collection, metadata, failed,
+					conf.Options.IncrSyncExecutorUpsert); err != nil {
+					return err
+				}
+			case conf.Options.IncrSyncExecutorDupKeyStrategy == utils.VarIncrSyncExecutorDupKeyStrategySkip:
+				if !viewlessDupSkipAllowed(database, collection, err, dupIdx) {
+					return err
+				}
+				RecordDuplicatedOplog(bw.conn, collection, failed)
+			case conf.Options.IncrSyncExecutorDupKeyStrategy == "" ||
+				conf.Options.IncrSyncExecutorDupKeyStrategy == utils.VarIncrSyncExecutorDupKeyStrategyIgnore:
+				RecordDuplicatedOplog(bw.conn, collection, failed)
+			default:
+				return err
+			}
+		}
+	}
 	if len(models) == 0 { // nothing to insert for bulkWriter
 		return nil
 	}
 
 	opts := options.BulkWrite().SetOrdered(false)
-	if bypassDocumentValidationFor(collection) {
+	if !hasTimeseries && bypassDocumentValidationFor(collection) {
 		opts = opts.SetBypassDocumentValidation(true)
 	}
 	res, err := bw.conn.Client.Database(database).Collection(collection).BulkWrite(nil, models, opts)
@@ -266,15 +328,32 @@ func (bw *BulkWriter) handleBulkInsertDupKeySkip(database, collection string, op
 }
 
 func (bw *BulkWriter) doUpdateOnInsert(database, collection string, metadata bson.E, oplogs []*OplogRecord, upsert bool) error {
+	classifyMemo := make(map[string]writerClassResult)
 	var models []mongo.WriteModel
 	var modelOplogs []*OplogRecord
+	hasTimeseries := strings.HasPrefix(collection, utils.VarSystemBucketsPrefix)
 
 	for _, log := range oplogs {
-		newObject := log.original.partialLog.ObjectValue()
-		if upsert && len(log.original.partialLog.DocumentKey) > 0 {
+		pLog := log.original.partialLog
+		kind, err := classifyWriterOpMemo(bw.conn, pLog, database, collection, classifyMemo)
+		if err != nil {
+			return err
+		}
+		if kind == tsKindLegacy {
+			hasTimeseries = true
+		}
+		if kind == tsKindViewless {
+			hasTimeseries = true
+			if err := rawUpdateOnInsert(bw.conn, database, collection, log, upsert, bw.fullFinishTs); err != nil {
+				return err
+			}
+			continue
+		}
+		newObject := pLog.ObjectValue()
+		if upsert && len(pLog.DocumentKey) > 0 {
 
 			models = append(models, mongo.NewUpdateOneModel().
-				SetFilter(log.original.partialLog.DocumentKey).
+				SetFilter(pLog.DocumentKey).
 				SetUpdate(bson.D{{"$set", newObject}}).SetUpsert(true))
 			modelOplogs = append(modelOplogs, log)
 		} else {
@@ -282,7 +361,7 @@ func (bw *BulkWriter) doUpdateOnInsert(database, collection string, metadata bso
 			//	l.Logger.Warnf("doUpdateOnInsert runs upsert but lack documentKey: %v", log.original.partialLog)
 			// }
 			// insert must have _id
-			if id := log.original.partialLog.ObjectKey(""); id != nil {
+			if id := pLog.ObjectKey(""); id != nil {
 
 				model := mongo.NewUpdateOneModel().
 					SetFilter(bson.D{{"_id", id}}).
@@ -297,7 +376,7 @@ func (bw *BulkWriter) doUpdateOnInsert(database, collection string, metadata bso
 			}
 		}
 
-		l.Logger.Debugf("bulk_writer: updateOnInsert %v", log.original.partialLog)
+		l.Logger.Debugf("bulk_writer: updateOnInsert %v", pLog)
 	}
 
 	if len(models) == 0 {
@@ -305,7 +384,7 @@ func (bw *BulkWriter) doUpdateOnInsert(database, collection string, metadata bso
 	}
 
 	opts := options.BulkWrite()
-	if bypassDocumentValidationFor(collection) {
+	if !hasTimeseries && bypassDocumentValidationFor(collection) {
 		opts = opts.SetBypassDocumentValidation(true)
 	}
 	res, err := bw.conn.Client.Database(database).Collection(collection).BulkWrite(nil, models, opts)
@@ -526,15 +605,32 @@ func (bw *BulkWriter) doUpdateOnInsert(database, collection string, metadata bso
 	}
 */
 func (bw *BulkWriter) doUpdate(database, collection string, metadata bson.E, oplogs []*OplogRecord, upsert bool) error {
+	classifyMemo := make(map[string]writerClassResult)
 
 	modifiersOnly := bw.conn.RequiresUpdateModifiers()
 	var models []mongo.WriteModel
 	var modelOplogs []*OplogRecord
+	hasTimeseries := strings.HasPrefix(collection, utils.VarSystemBucketsPrefix)
 	for _, log := range oplogs {
+		pLog := log.original.partialLog
+		kind, err := classifyWriterOpMemo(bw.conn, pLog, database, collection, classifyMemo)
+		if err != nil {
+			return err
+		}
+		if kind == tsKindLegacy {
+			hasTimeseries = true
+		}
+		if kind == tsKindViewless {
+			hasTimeseries = true
+			if err := replayUpdateViaApplyOps(bw.conn.Client, pLog); err != nil {
+				return err
+			}
+			continue
+		}
 		var newObject interface{}
 
 		updateCmd := "update"
-		l.Logger.Debugf("bulk_writer doUpdate: org_doc:%v", log.original.partialLog)
+		l.Logger.Debugf("bulk_writer doUpdate: org_doc:%v", pLog)
 		if log.original.partialLog.ObjectHasPrefix("$") {
 			var oplogErr error
 			if newObject, oplogErr = updateForReplay(log.original.partialLog, bw.fullFinishTs, modifiersOnly); oplogErr != nil {
@@ -599,7 +695,7 @@ func (bw *BulkWriter) doUpdate(database, collection string, metadata bson.E, opl
 	}
 
 	opts := options.BulkWrite().SetOrdered(true)
-	if bypassDocumentValidationFor(collection) {
+	if !hasTimeseries && bypassDocumentValidationFor(collection) {
 		opts = opts.SetBypassDocumentValidation(true)
 	}
 	target := bw.conn.Client.Database(database).Collection(collection)
@@ -657,11 +753,46 @@ func (bw *BulkWriter) doUpdate(database, collection string, metadata bson.E, opl
 }
 
 func (bw *BulkWriter) doDelete(database, collection string, metadata bson.E, oplogs []*OplogRecord) error {
+	classifyMemo := make(map[string]writerClassResult)
 	var models []mongo.WriteModel
+	var viewlessDocs []bson.D
+	var viewlessRecs []*OplogRecord
 	for _, log := range oplogs {
-		models = append(models, mongo.NewDeleteOneModel().SetFilter(log.original.partialLog.ObjectValue()))
+		pLog := log.original.partialLog
+		kind, err := classifyWriterOpMemo(bw.conn, pLog, database, collection, classifyMemo)
+		if err != nil {
+			return err
+		}
+		if kind == tsKindViewless {
+			doc, err := materializedLogObject(pLog)
+			if err != nil {
+				return err
+			}
+			viewlessDocs = append(viewlessDocs, doc)
+			viewlessRecs = append(viewlessRecs, log)
+			continue
+		}
+		models = append(models, mongo.NewDeleteOneModel().SetFilter(pLog.ObjectValue()))
 
-		l.Logger.Debugf("bulk_writer: delete %v", log.original.partialLog)
+		l.Logger.Debugf("bulk_writer: delete %v", pLog)
+	}
+
+	if len(viewlessDocs) > 0 {
+		if err := rawDeleteDocs(bw.conn, database, collection, viewlessDocs, false); err != nil {
+			if isFatalError(err) {
+				return err
+			}
+			if IgnoreError(err, "d", parseLastTimestamp(viewlessRecs) <= bw.fullFinishTs) {
+				l.Logger.Warnf("ignore error[%v] when run operation[%v], initialSync[%v]",
+					err, "d", parseLastTimestamp(viewlessRecs) <= bw.fullFinishTs)
+			} else {
+				l.Logger.Errorf("doDelete viewless raw delete failed on %s.%s: %v", database, collection, err)
+				return err
+			}
+		}
+	}
+	if len(models) == 0 {
+		return nil
 	}
 
 	opts := options.BulkWrite().SetOrdered(false)
@@ -681,28 +812,16 @@ func (bw *BulkWriter) doDelete(database, collection string, metadata bson.E, opl
 }
 
 func (bw *BulkWriter) doCommand(database string, metadata bson.E, oplogs []*OplogRecord) error {
-	var err error
 	for _, log := range oplogs {
-		newObject := log.original.partialLog.ObjectValue()
-		operation, found := oplog.ExtraCommandName(newObject)
+		pLog := log.original.partialLog
+		operation, found := oplog.ExtraCommandName(pLog.ObjectValue())
 		if conf.Options.FilterDDLEnable || (found && oplog.IsSyncDataCommand(operation)) {
-			// execute one by one with sequence order
-			if err = RunCommand(database, operation, log.original.partialLog, bw.conn.Client); err == nil {
-				l.Logger.Infof("execute command(op=c) oplog, operation[%s]", operation)
-			} else if err.Error() == "ns not found" {
-				l.Logger.Infof("execute command(op=c) oplog, operation[%s], ignore error[ns not found]", operation)
-			} else if IgnoreError(err, "c", parseLastTimestamp(oplogs) <= bw.fullFinishTs) {
-				l.Logger.Infof("ignore error[%v] db[%s] oplog[%v], inFullSync[%v]",
-					err, database, log.original.partialLog, parseLastTimestamp(oplogs) <= bw.fullFinishTs)
-				return nil
-			} else {
+			if err := executeDDLLog(bw.conn, database, pLog, bw.fullFinishTs, parseLastTimestamp(oplogs), metadata); err != nil {
 				return err
 			}
-		} else {
-			// exec.batchExecutor.ReplMetric.AddFilter(1)
+			l.Logger.Infof("Execute command (op==c) oplog, operation[%s]", operation)
 		}
-
-		l.Logger.Debugf("bulk_writer: command %v", log.original.partialLog)
+		l.Logger.Debugf("bulk_writer: command %v", pLog)
 	}
 	return nil
 }

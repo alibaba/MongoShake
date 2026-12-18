@@ -45,7 +45,8 @@ func ParseRaw(input []byte) (*PartialLog, error) {
 				query = doc
 			}
 		case "ts", "t", "h", "v", "op", "g", "ns", "uk", "lsid",
-			"fromMigrate", "txnNumber", "documentKey", "prevOpTime", "ui", "b", "multiOpType":
+			"fromMigrate", "txnNumber", "documentKey", "prevOpTime", "ui", "b", "multiOpType",
+			"isTimeseries":
 			metadata = append(metadata, element...)
 		}
 	}
