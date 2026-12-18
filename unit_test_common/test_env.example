@@ -1,0 +1,39 @@
+# MongoShake unit-test environment example (NO real credentials here)
+#
+# Copy this file to one of the following locations and fill in real values:
+#   1. ~/.config/mongoshake/test.env          (recommended: shared by all
+#      worktrees/agents on this machine and survives reboot)
+#   2. unit_test_common/test_env.local        (per-checkout override; gitignored,
+#      located by walking up from the test working directory)
+#   3. MONGOSHAKE_TEST_ENV_FILE=/path/to/file (explicit path override)
+#
+# Load priority: process environment > MONGOSHAKE_TEST_ENV_FILE > repo-local
+# unit_test_common/test_env.local > ~/.config/mongoshake/test.env. Only
+# MONGOSHAKE_TEST_* keys are loaded; the loader never logs values, and test
+# helpers must redact userinfo before logging any target URL. Keep local
+# credential files readable only by you (chmod 600).
+#
+# Format: KEY=VALUE lines, optional comments and matching single/double quotes.
+# A key set to an explicit empty value in a higher layer masks BOTH URL aliases
+# in lower layers, so a local credential file cannot silently become the target.
+# RequireTestUrl / RequireTestUrlLegacy / RequireTestUrl90 fail (not skip) when
+# the required target is missing or its FCV does not satisfy the test gate.
+
+# Generic / legacy replica set target (local Docker default is localhost:27017).
+# MONGOSHAKE_TEST_URL_LEGACY takes precedence over MONGOSHAKE_TEST_URL when both
+# are set at the same layer.
+MONGOSHAKE_TEST_URL_LEGACY=mongodb://USER:PASSWORD@HOST1:27017,HOST2:27017,HOST3:27017/admin?replicaSet=REPLICA_SET
+MONGOSHAKE_TEST_URL=mongodb://USER:PASSWORD@HOST1:27017,HOST2:27017,HOST3:27017/admin?replicaSet=REPLICA_SET
+
+# Optional: use shared credentials with the non-secret default hosts in include.go.
+# MONGOSHAKE_TEST_USER=USER
+# MONGOSHAKE_TEST_PASSWORD=PASSWORD
+
+# Optional: extra environments used by some tests.
+# MONGOSHAKE_TEST_URL_90=mongodb://USER:PASSWORD@HOST1:40001,HOST2:40002/admin?replicaSet=REPLICA_SET
+# MONGOSHAKE_TEST_URL_90_SHARDING=mongodb://USER:PASSWORD@MONGOS_HOST:44001,MONGOS_HOST2:44002/admin
+# MONGOSHAKE_TEST_URL_CONFIG_SERVER=mongodb://USER:PASSWORD@CONFIG_HOST:27020
+# MONGOSHAKE_TEST_URL_SHARDING=mongodb://USER:PASSWORD@MONGOS_HOST:27018
+# MONGOSHAKE_TEST_URL_SERVERLESS=mongodb://USER:PASSWORD@TENANT_HOST:27030
+# MONGOSHAKE_TEST_URL_SSL=mongodb://USER:PASSWORD@SSL_HOST:3717
+# MONGOSHAKE_TEST_CA_PEM=/path/to/ApsaraDB-CA-Chain.pem

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"time"
 
@@ -47,6 +48,10 @@ type ParsedLog struct {
 	UI            *primitive.Binary `bson:"ui,omitempty" json:"ui,omitempty"`                   // do not enable currently
 	Upsert        bool              `bson:"b,omitempty" json:"b,omitempty"`                     // upsert for update op
 	MultiOpType   *int              `bson:"multiOpType,omitempty" json:"multiOpType,omitempty"` // added in 8.0 for vectored insert
+	// IsTimeseries is emitted only by MongoDB 9.0+ (DDS 10.0+) for viewless
+	// time-series oplog entries (featureFlagMarkTimeseriesEventsInOplog, FCV 9.0);
+	// absent on pre-9.0 oplogs and on transaction-inner operations.
+	IsTimeseries bool `bson:"isTimeseries,omitempty" json:"isTimeseries,omitempty"`
 
 	// Borrowed, immutable CRUD payloads. Use ObjectValue/QueryValue to read;
 	// call MaterializeObject before mutating Object. Not reflected wire fields.
@@ -96,15 +101,152 @@ func LogParsed(logs []*GenericOplog) []*PartialLog {
 func NewPartialLog(data bson.M) *PartialLog {
 	parsedLog := new(ParsedLog)
 	logType := reflect.TypeOf(*parsedLog)
+	elem := reflect.ValueOf(parsedLog).Elem()
 	for i := 0; i < logType.NumField(); i++ {
 		tagNameWithOption := logType.Field(i).Tag.Get("bson")
 		tagName := strings.Split(tagNameWithOption, ",")[0]
-		if v, ok := data[tagName]; ok {
-			reflect.ValueOf(parsedLog).Elem().Field(i).Set(reflect.ValueOf(v))
+		v, ok := data[tagName]
+		if !ok || v == nil {
+			continue
 		}
+		assignParsedLogField(elem.Field(i), v)
 	}
 	return &PartialLog{
 		ParsedLog: *parsedLog,
+	}
+}
+
+// assignParsedLogField assigns a decoded BSON value (typically from ConvertBsonD2MExcept)
+// into a ParsedLog field without panicking on representation differences:
+// bson.M vs bson.D, value vs pointer, numeric width.
+func assignParsedLogField(field reflect.Value, v interface{}) {
+	if !field.CanSet() {
+		return
+	}
+	ft := field.Type()
+	val := reflect.ValueOf(v)
+	if val.IsValid() && val.Type().AssignableTo(ft) {
+		field.Set(val)
+		return
+	}
+
+	switch ft {
+	case reflect.TypeOf(bson.D{}):
+		switch x := v.(type) {
+		case bson.D:
+			field.Set(reflect.ValueOf(x))
+		case bson.M:
+			field.Set(reflect.ValueOf(bsonMToD(x)))
+		}
+		return
+	case reflect.TypeOf(bson.M{}):
+		switch x := v.(type) {
+		case bson.M:
+			field.Set(reflect.ValueOf(x))
+		case bson.D:
+			m, _ := ConvertBsonD2M(x)
+			field.Set(reflect.ValueOf(m))
+		}
+		return
+	case reflect.TypeOf(bson.Raw{}):
+		switch x := v.(type) {
+		case bson.Raw:
+			field.Set(reflect.ValueOf(x))
+		case bson.D:
+			if raw, err := bson.Marshal(x); err == nil {
+				field.Set(reflect.ValueOf(bson.Raw(raw)))
+			}
+		case bson.M:
+			if raw, err := bson.Marshal(bsonMToD(x)); err == nil {
+				field.Set(reflect.ValueOf(bson.Raw(raw)))
+			}
+		}
+		return
+	}
+
+	if ft.Kind() == reflect.Ptr {
+		elemType := ft.Elem()
+		if val.IsValid() && val.Type().AssignableTo(elemType) {
+			p := reflect.New(elemType)
+			p.Elem().Set(val)
+			field.Set(p)
+			return
+		}
+		if val.IsValid() {
+			if cv, ok := convertNumericValue(val, elemType); ok {
+				p := reflect.New(elemType)
+				p.Elem().Set(cv)
+				field.Set(p)
+			}
+		}
+		return
+	}
+
+	if cv, ok := convertNumericValue(val, ft); ok {
+		field.Set(cv)
+	}
+}
+
+func convertNumericValue(val reflect.Value, target reflect.Type) (reflect.Value, bool) {
+	switch val.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		switch target.Kind() {
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			out := reflect.New(target).Elem()
+			out.SetInt(val.Int())
+			return out, true
+		}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		switch target.Kind() {
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			out := reflect.New(target).Elem()
+			out.SetInt(int64(val.Uint()))
+			return out, true
+		}
+	case reflect.Float32, reflect.Float64:
+		switch target.Kind() {
+		case reflect.Float32, reflect.Float64:
+			out := reflect.New(target).Elem()
+			out.SetFloat(val.Float())
+			return out, true
+		}
+	}
+	return reflect.Value{}, false
+}
+
+func bsonMToD(m bson.M) bson.D {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make(bson.D, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, primitive.E{Key: k, Value: normalizeBsonValue(m[k])})
+	}
+	return out
+}
+
+func normalizeBsonValue(v interface{}) interface{} {
+	switch x := v.(type) {
+	case bson.M:
+		return bsonMToD(x)
+	case map[string]interface{}:
+		return bsonMToD(bson.M(x))
+	case bson.A:
+		out := make(bson.A, len(x))
+		for i := range x {
+			out[i] = normalizeBsonValue(x[i])
+		}
+		return out
+	case []interface{}:
+		out := make(bson.A, len(x))
+		for i := range x {
+			out[i] = normalizeBsonValue(x[i])
+		}
+		return out
+	default:
+		return v
 	}
 }
 
@@ -120,23 +262,31 @@ func (partialLog *PartialLog) String() string {
 func (partialLog *PartialLog) Dump(keys map[string]struct{}, all bool) bson.D {
 	var out bson.D
 	logType := reflect.TypeOf(partialLog.ParsedLog)
+	val := reflect.ValueOf(partialLog.ParsedLog)
 	for i := 0; i < logType.NumField(); i++ {
-		if tagNameWithOption, ok := logType.Field(i).Tag.Lookup("bson"); ok {
-			// out[tagName] = reflect.ValueOf(partialLog).Elem().Field(i).Interface()
-			value := reflect.ValueOf(partialLog.ParsedLog).Field(i).Interface()
-			tagName := strings.Split(tagNameWithOption, ",")[0]
-			if tagName == "o" {
-				value = partialLog.ObjectValue()
-			} else if tagName == "o2" {
-				value = partialLog.QueryValue()
-			}
-			if !all {
-				if _, ok := keys[tagName]; !ok {
-					continue
-				}
-			}
-			out = append(out, primitive.E{Key: tagName, Value: value})
+		tagNameWithOption, ok := logType.Field(i).Tag.Lookup("bson")
+		if !ok {
+			continue
 		}
+		tagName := strings.Split(tagNameWithOption, ",")[0]
+		if tagName == "-" {
+			continue
+		}
+		if !all {
+			if _, ok := keys[tagName]; !ok {
+				continue
+			}
+		}
+		if strings.Contains(","+tagNameWithOption, ",omitempty") && val.Field(i).IsZero() {
+			continue
+		}
+		value := val.Field(i).Interface()
+		if tagName == "o" {
+			value = partialLog.ObjectValue()
+		} else if tagName == "o2" {
+			value = partialLog.QueryValue()
+		}
+		out = append(out, primitive.E{Key: tagName, Value: value})
 	}
 
 	return out
@@ -280,12 +430,19 @@ func GatherApplyOps(input []*PartialLog) (*GenericOplog, error) {
 
 	applyOpsList := make([]bson.M, 0, len(input))
 	for _, ele := range input {
-		applyOpsList = append(applyOpsList, bson.M{
+		item := bson.M{
 			"op": ele.Operation,
 			"ns": ele.Namespace,
 			"o":  ele.ObjectValue(),
 			"o2": ele.QueryValue(),
-		})
+		}
+		if ele.Upsert {
+			item["b"] = true
+		}
+		if ele.IsTimeseries {
+			item["isTimeseries"] = true
+		}
+		applyOpsList = append(applyOpsList, item)
 	}
 	newOplog.Object = bson.D{
 		primitive.E{

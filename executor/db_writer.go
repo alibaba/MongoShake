@@ -134,7 +134,7 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 				},
 			})
 		}
-		err = dbHandler.RunCommand(nil, command).Err()
+		err = dbHandler.RunCommand(nil, withWriteConcern(command)).Err()
 	case "commitIndexBuild":
 		/*
 			If multiple indexes are created, 'commitIndexBuild' only generate one oplog,
@@ -205,7 +205,7 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 			}
 			l.Logger.Infof("RunCommand commitIndexBuild with originalSpec, converted to createIndexes on "+
 				"logical collection [%s.%s]: %v", database, logicalColl, command)
-			err = dbHandler.RunCommand(nil, command).Err()
+			err = dbHandler.RunCommand(nil, withWriteConcern(command)).Err()
 			break
 		}
 
@@ -225,13 +225,14 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 
 		nimo.AssertTrue(len(command) >= 2, "createIndexes command must at least have two elements")
 		l.Logger.Debugf("RunCommand commitIndexBuild oplog after conversion[%v]", command)
-		err = dbHandler.RunCommand(nil, command).Err()
+		err = dbHandler.RunCommand(nil, withWriteConcern(command)).Err()
 	case "applyOps":
 		/*
 		 * Strictly speaking, we should handle applyOps nested case, but it is
 		 * complicate to fulfill, so we just use "applyOps" to run the command directly.
 		 */
-		ops, err := oplog.NormalizeApplyOps(log.Object)
+		var ops []bson.D
+		ops, err = oplog.NormalizeApplyOps(log.Object)
 		if err != nil {
 			return err
 		}
@@ -243,13 +244,17 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 			}
 			if ele.Key == "applyOps" {
 				for i, doc := range ops {
-					ops[i] = oplog.RemoveFiled(doc, uuidMark)
+					doc = oplog.RemoveFiled(doc, uuidMark)
+					if log.IsTimeseries && oplog.GetKey(doc, "isTimeseries") == nil {
+						doc = append(doc, bson.E{Key: "isTimeseries", Value: true})
+					}
+					ops[i] = doc
 				}
 				ele.Value = ops
 			}
 			store = append(store, ele)
 		}
-		err = dbHandler.RunCommand(nil, store).Err()
+		err = dbHandler.RunCommand(nil, withWriteConcern(store)).Err()
 	case "dropDatabase":
 		err = dbHandler.Drop(nil)
 	case "renameCollection":
@@ -260,7 +265,7 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 		if log.Object != nil && oplog.GetKey(log.Object, "dropTarget") != nil {
 			oplog.SetFiled(tmpCmd, "dropTarget", true)
 		}
-		err = client.Database("admin").RunCommand(nil, tmpCmd).Err()
+		err = client.Database("admin").RunCommand(nil, withWriteConcern(tmpCmd)).Err()
 	case "create":
 		if oplog.GetKey(log.Object, "autoIndexId") != nil &&
 			oplog.GetKey(log.Object, "idIndex") != nil {
@@ -282,7 +287,7 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 		if conf.Options.IsDocumentDBTarget() {
 			cmd := nativeDDLCommand(log)
 			l.Logger.Infof("run native %s on DocumentDB target: %v", operation, cmd)
-			err = dbHandler.RunCommand(nil, cmd).Err()
+			err = dbHandler.RunCommand(nil, withWriteConcern(cmd)).Err()
 			if err != nil && nativeDDLName(operation) == "dropIndexes" &&
 				dropIndexesByName(cmd) && isIndexNotFound(err) {
 				// applyOps accepts dropping an index that is already gone, the native
@@ -322,9 +327,12 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 		if log.Query != nil && len(log.Query) > 0 {
 			doc["o2"] = log.Query
 		}
+		if log.IsTimeseries {
+			doc["isTimeseries"] = true
+		}
 		l.Logger.Infof("run applyOps for %s: %v", operation, doc)
 		err = client.Database("admin").RunCommand(context.Background(),
-			bson.D{{"applyOps", []interface{}{doc}}}, nil).Err()
+			withWriteConcern(bson.D{{"applyOps", []interface{}{doc}}}), nil).Err()
 		if err != nil {
 			l.Logger.Errorf("run applyOps[%v] for %s failed: %v", doc, operation, err)
 			return err
@@ -342,9 +350,9 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 		fallthrough
 	case "refineCollectionShardKey":
 		if !oplog.IsRunOnAdminCommand(operation) {
-			err = dbHandler.RunCommand(nil, log.Object).Err()
+			err = dbHandler.RunCommand(nil, withWriteConcern(log.Object)).Err()
 		} else {
-			err = client.Database("admin").RunCommand(nil, log.Object).Err()
+			err = client.Database("admin").RunCommand(nil, withWriteConcern(log.Object)).Err()
 		}
 	default:
 		l.Logger.Infof("type[%s] not found, use applyOps", operation)
@@ -367,7 +375,7 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 				log.Dump(nil, true),
 			},
 		})
-		err = dbHandler.RunCommand(nil, store).Err()
+		err = dbHandler.RunCommand(nil, withWriteConcern(store)).Err()
 	}
 
 	return err
@@ -400,12 +408,44 @@ func IgnoreError(err error, op string, isFullSyncStage bool) bool {
 	if err == nil {
 		return true
 	}
+	if isFatalError(err) {
+		return false
+	}
+
+	codeIgnorable := func(code int) bool {
+		switch op {
+		case "u":
+			return isFullSyncStage && (code == 28 || code == 211) // PathNotViable or KeyNotFound
+		case "ui":
+			return isFullSyncStage && code == 11000 // DuplicateKey
+		case "d":
+			return code == 26 // NamespaceNotFound
+		case "c":
+			// NamespaceNotFound / NamespaceExists / IndexNotFound
+			return code == 26 || code == 27 || code == 48
+		default:
+			return false
+		}
+	}
+
+	if writeErrors, wcErr, ok := utils.InspectWriteError(err); ok {
+		if wcErr != nil {
+			return false
+		}
+		if len(writeErrors) > 0 {
+			for _, we := range writeErrors {
+				if !codeIgnorable(we.Code) {
+					return false
+				}
+			}
+			return true
+		}
+	}
 
 	er, ok := err.(mongo.ServerError)
 	if !ok {
 		return false
 	}
-
 	switch op {
 	case "i":
 		/*if isFullSyncStage {
@@ -430,7 +470,7 @@ func IgnoreError(err error, op string, isFullSyncStage bool) bool {
 			return true
 		}
 	case "c":
-		if er.HasErrorCode(26) || er.HasErrorCode(48) { // NamespaceNotFound or NamespaceExists
+		if er.HasErrorCode(26) || er.HasErrorCode(27) || er.HasErrorCode(48) {
 			return true
 		}
 	default:
@@ -592,14 +632,49 @@ func applyOpsDoc(pLog *oplog.PartialLog) bson.D {
 			doc = append(doc, bson.E{Key: "o2", Value: query})
 		}
 	}
+	if pLog.Upsert {
+		doc = append(doc, bson.E{Key: "b", Value: true})
+	}
+	if pLog.IsTimeseries {
+		doc = append(doc, bson.E{Key: "isTimeseries", Value: true})
+	}
+	if pLog.Gid != "" {
+		doc = append(doc, bson.E{Key: "g", Value: pLog.Gid})
+	}
 	return doc
+}
+
+const maxApplyOpsInnerSize = 16*1024*1024 - 64*1024
+
+func checkApplyOpsSize(pLog *oplog.PartialLog) error {
+	raw, err := bson.Marshal(applyOpsDoc(pLog))
+	if err != nil {
+		return err
+	}
+	if len(raw) >= maxApplyOpsInnerSize {
+		return fatalReplayf("update oplog payload too large for applyOps wrapper: %d bytes (limit %d)",
+			len(raw), maxApplyOpsInnerSize)
+	}
+	return nil
 }
 
 // replayUpdateViaApplyOps replays an update oplog directly via applyOps command,
 // preserving the original $v:2 diff format. This is used for time-series bucket
-// updates that contain column-store binary diffs which cannot be converted to
-// standard $set/$unset operations.
+// and viewless time-series updates that contain column-store binary diffs which
+// cannot be converted to standard $set/$unset operations.
 func replayUpdateViaApplyOps(client *mongo.Client, pLog *oplog.PartialLog) error {
-	return client.Database("admin").RunCommand(context.Background(),
-		bson.D{{Key: "applyOps", Value: []interface{}{applyOpsDoc(pLog)}}}).Err()
+	if err := checkApplyOpsSize(pLog); err != nil {
+		return err
+	}
+	cmd := withWriteConcern(bson.D{{Key: "applyOps", Value: []interface{}{applyOpsDoc(pLog)}}})
+	err := client.Database("admin").RunCommand(context.Background(), cmd).Err()
+	if err != nil {
+		// applyOps surfaces either the real inner error code (DBException) or
+		// UnknownError(8) (aggregated Status failures); search target mongod log
+		// "applyOps error applying" for the underlying detail when masked.
+		l.Logger.Errorf("applyOps replay failed on %s ts[%v] filter[%v]: %v",
+			pLog.Namespace, pLog.Timestamp, pLog.QueryValue(), err)
+		return classifyTargetError(err)
+	}
+	return nil
 }

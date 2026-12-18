@@ -89,6 +89,9 @@ type Batcher struct {
 	batchGroup [][]*oplog.GenericOplog
 	// Oplogs that need to be performed separately, like DDL(only one oplogs)、Transaction(some oplogs)
 	barrierOplogs []*oplog.GenericOplog
+	// outer transaction timestamp used to filter barrier inner ops
+	barrierTxnTs    primitive.Timestamp
+	barrierHasTxnTs bool
 
 	// transaction buffer
 	txnBuffer *oplog.TxnBuffer
@@ -365,7 +368,13 @@ func (batcher *Batcher) BatchMore() (genericOplogs [][]*oplog.GenericOplog, barr
 	// Have barrier Oplogs to performed
 	if len(batcher.barrierOplogs) > 0 {
 		for _, v := range batcher.barrierOplogs {
-			if batcher.filter(v.Parsed) {
+			filtered := false
+			if batcher.barrierHasTxnTs {
+				filtered = batcher.filterInnerOp(v.Parsed, batcher.barrierTxnTs)
+			} else {
+				filtered = batcher.filter(v.Parsed)
+			}
+			if filtered {
 				batcher.lastFilterOplog = v.Parsed
 				continue
 			}
@@ -378,6 +387,7 @@ func (batcher *Batcher) BatchMore() (genericOplogs [][]*oplog.GenericOplog, barr
 			//l.Logger.Infof("%s transfer barrierOplogs into batchGroup, i[%d], oplog[%v]", batcher.syncer, i, v.Parsed)
 		}
 		batcher.barrierOplogs = nil
+		batcher.barrierHasTxnTs = false
 
 		// no guard here: the barrier oplogs have already been moved into batchGroup
 		return batcher.batchGroup, true, batcher.setLastOplog(), false
@@ -412,10 +422,55 @@ func (batcher *Batcher) BatchMore() (genericOplogs [][]*oplog.GenericOplog, barr
 	return batcher.batchGroup, false, batcher.setLastOplog(), exit
 }
 
+// inReplayTimeWindow drops entries past the realtime sentinel exit point that
+// getBatchWithDelay delivers one extra entry for exit judgement, so they never
+// trigger fatal feature checks.
+func (batcher *Batcher) inReplayTimeWindow(ts primitive.Timestamp) bool {
+	exitPoint := getExitPoint()
+	if !exitPoint.IsZero() &&
+		primitive.CompareTimestamp(ts, batcher.syncer.fullSyncFinishPosition) > 0 &&
+		primitive.CompareTimestamp(ts, exitPoint) > 0 {
+		return false
+	}
+	return true
+}
+
+// filterInnerOp evaluates an inner applyOps operation using the outer applyOps
+// timestamp so inner synthetic timestamps (parent ordinal-1) are not wrongly
+// dropped by time filters; the original timestamp is restored for progress.
+func (batcher *Batcher) filterInnerOp(inner *oplog.PartialLog, outerTs primitive.Timestamp) bool {
+	orig := inner.Timestamp
+	inner.Timestamp = outerTs
+	filtered := batcher.filter(inner)
+	inner.Timestamp = orig
+	return filtered
+}
+
 // processMergeBatch filters mergeBatch and distributes it into batcher.batchGroup. It returns
 // the index of the barrier oplog that must run separately, or -1 when mergeBatch holds none.
 func (batcher *Batcher) processMergeBatch(mergeBatch []*oplog.GenericOplog) int {
 	for i, genericLog := range mergeBatch {
+		if genericLog == nil || genericLog.Parsed == nil {
+			continue
+		}
+		// Drop out-of-window entries before fatal checks, transaction buffering,
+		// DDL handling and worker dispatch.
+		if !batcher.inReplayTimeWindow(genericLog.Parsed.Timestamp) {
+			batcher.lastFilterOplog = genericLog.Parsed
+			continue
+		}
+		pLog := genericLog.Parsed
+		if pLog.MultiOpType != nil && *pLog.MultiOpType == 2 {
+			l.Logger.Crashf("unsupported applyOps multiOpType=2 at ts[%v] ns[%v]: not supported by this replay tool",
+				pLog.Timestamp, pLog.Namespace)
+			return -1
+		}
+		if pLog.Operation == "c" && len(pLog.Object) > 0 &&
+			pLog.Object[0].Key == "upgradeDowngradeViewlessTimeseries" {
+			l.Logger.Crashf("replay window crosses 9.0 FCV upgrade point "+
+				"(upgradeDowngradeViewlessTimeseries at ts[%v]): not supported", pLog.Timestamp)
+			return -1
+		}
 		// filter oplog such like Noop or with gid
 		// PAY ATTENTION: we can't handle the oplog in transaction that has been filtered
 		if batcher.filter(genericLog.Parsed) {
@@ -434,6 +489,8 @@ func (batcher *Batcher) processMergeBatch(mergeBatch []*oplog.GenericOplog) int 
 			}
 			if mustIndividual {
 				batcher.barrierOplogs = deliveredOps
+				batcher.barrierTxnTs = genericLog.Parsed.Timestamp
+				batcher.barrierHasTxnTs = true
 
 				allEmpty := batcher.setLastOplog()
 				nimo.AssertTrue(allEmpty == true, "batcher.batchGroup don't be empty")
@@ -457,12 +514,19 @@ func (batcher *Batcher) processMergeBatch(mergeBatch []*oplog.GenericOplog) int 
 				}
 
 				for _, ele := range deliveredOps {
-					inner := &oplog.PartialLog{ParsedLog: ele}
-					batcher.syncer.warnUnswitchableUniqueIndex(inner)
+					innerParsed := &oplog.PartialLog{ParsedLog: ele}
+					if rawInner, mErr := bson.Marshal(ele); mErr == nil {
+						innerParsed.RawSize = len(rawInner)
+					}
+					batcher.syncer.warnUnswitchableUniqueIndex(innerParsed)
+					if batcher.filterInnerOp(innerParsed, genericLog.Parsed.Timestamp) {
+						batcher.lastFilterOplog = innerParsed
+						continue
+					}
 					batcher.addIntoBatchGroup(&oplog.GenericOplog{
 						Raw:        nil,
 						SourceTime: genericLog.SourceTime,
-						Parsed:     inner,
+						Parsed:     innerParsed,
 					}, false)
 				}
 				continue
