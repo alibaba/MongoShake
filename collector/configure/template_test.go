@@ -32,12 +32,14 @@ func TestShippedTemplateParses(t *testing.T) {
 	// DefaultConfiguration mirrors main, since nimo does not clear the struct
 	// first and omitted keys keep their seeded value.
 	opts := DefaultConfiguration()
+	// Seed true so a missing or misspelled key cannot pass via the default.
+	opts.IncrSyncExecutorOverlapPreserveTargetOnTypeMismatch = true
 	loader := nimo.NewConfigLoader(file)
 	loader.SetDateFormat(utils.GolangSecurityTime)
 	if err := loader.Load(&opts); err != nil {
 		t.Fatalf("shipped conf/collector.conf does not parse, so collector cannot start with it: %v", err)
 	}
-	require.False(t, opts.IncrSyncExecutorV2OverlapExclusiveTarget)
+	require.False(t, opts.IncrSyncExecutorOverlapPreserveTargetOnTypeMismatch)
 
 	// A parse alone is not enough: an integer key written as something nimo
 	// coerces to 0 would load fine and still be wrong. This one has to stay
@@ -51,8 +53,8 @@ func TestShippedTemplateParses(t *testing.T) {
 	}
 }
 
-func TestV2OverlapExclusiveTargetConfig(t *testing.T) {
-	const key = "incr_sync.executor.v2_overlap_exclusive_target = "
+func TestOverlapPreserveTargetOnTypeMismatchConfig(t *testing.T) {
+	const key = "incr_sync.executor.overlap_preserve_target_on_type_mismatch = "
 	for _, tc := range []struct {
 		name, line    string
 		want, invalid bool
@@ -75,7 +77,7 @@ func TestV2OverlapExclusiveTargetConfig(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, tc.want, cfg.IncrSyncExecutorV2OverlapExclusiveTarget)
+			require.Equal(t, tc.want, cfg.IncrSyncExecutorOverlapPreserveTargetOnTypeMismatch)
 		})
 	}
 }

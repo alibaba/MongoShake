@@ -442,12 +442,35 @@ func IgnoreError(err error, op string, isFullSyncStage bool) bool {
 
 // A batch can cross the full/incremental boundary. The timestamp bounds the
 // overlap per update, but cannot establish who wrote the target document.
-func updateForReplay(log *oplog.PartialLog, fullFinishTs int64) (interface{}, error) {
+func inFiniteOverlap(log *oplog.PartialLog, fullFinishTs int64) bool {
 	ts := utils.TimeStampToInt64(log.Timestamp)
-	if ts > 0 && ts <= fullFinishTs && fullFinishTs != math.MaxInt64 {
-		return log.UpdateValueForOverlap(conf.Options.IncrSyncExecutorV2OverlapExclusiveTarget)
+	return ts > 0 && ts <= fullFinishTs && fullFinishTs != math.MaxInt64
+}
+
+func updateForReplay(log *oplog.PartialLog, fullFinishTs int64, modifiersOnly bool) (interface{}, error) {
+	if inFiniteOverlap(log, fullFinishTs) {
+		preserve := conf.Options.IncrSyncExecutorOverlapPreserveTargetOnTypeMismatch
+		if !modifiersOnly {
+			return log.UpdateValueForOverlap(preserve)
+		}
+		if preserve && log.ObjectKey(versionMark) == int32(2) {
+			return nil, fmt.Errorf("incr_sync.executor.overlap_preserve_target_on_type_mismatch requires update pipelines (MongoDB 4.2+)")
+		}
 	}
-	return log.UpdateValue()
+	// Ordinary nested updates can still use dotted modifiers before 4.2.
+	// Never drop a truncation or reinterpret a literal key to force a downgrade.
+	update, err := log.UpdateValue()
+	if _, pipeline := update.(mongo.Pipeline); pipeline && modifiersOnly && err == nil {
+		return nil, fmt.Errorf("this $v:2 diff requires an update pipeline (MongoDB 4.2+)")
+	}
+	return update, err
+}
+
+// On old targets a dotted $set can fail with PathNotViable instead of a
+// pipeline type error. Acknowledging it would lose all sibling changes.
+func allowOverlapPathError(log *oplog.PartialLog, fullFinishTs int64, modifiersOnly bool) bool {
+	return utils.TimeStampToInt64(log.Timestamp) <= fullFinishTs &&
+		!(modifiersOnly && inFiniteOverlap(log, fullFinishTs) && log.ObjectKey(versionMark) == int32(2))
 }
 
 func parseLastTimestamp(oplogs []*OplogRecord) int64 {

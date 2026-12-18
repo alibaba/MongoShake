@@ -729,9 +729,9 @@ func TestV2ArrayOverlapWindow(t *testing.T) {
 	const update = `{"$v":2,"diff":{"sa":{"a":true,"l":5},"sobj":{"u":{"k":1}}}}`
 	const truncateBoth = `{"$v":2,"diff":{"sa":{"a":true,"l":5},"sb":{"a":true,"l":5}}}`
 	finish := utils.TimeStampToInt64(primitive.Timestamp{T: 100, I: 2})
-	old := conf.Options.IncrSyncExecutorV2OverlapExclusiveTarget
-	t.Cleanup(func() { conf.Options.IncrSyncExecutorV2OverlapExclusiveTarget = old })
-	conf.Options.IncrSyncExecutorV2OverlapExclusiveTarget = conf.DefaultConfiguration().IncrSyncExecutorV2OverlapExclusiveTarget
+	original := conf.Options
+	t.Cleanup(func() { conf.Options = original })
+	conf.Options = conf.DefaultConfiguration()
 	// An external writer can produce the same scalar as a later snapshot.
 	// No subsequent source write repairs the field in this case.
 	for _, tc := range []struct {
@@ -769,7 +769,7 @@ func TestV2ArrayOverlapWindow(t *testing.T) {
 		})
 	}
 
-	conf.Options.IncrSyncExecutorV2OverlapExclusiveTarget = true
+	conf.Options.IncrSyncExecutorOverlapPreserveTargetOnTypeMismatch = true
 	for _, tc := range []struct {
 		name   string
 		writer BasicWriter

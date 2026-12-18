@@ -272,9 +272,10 @@ func (cw *CommandWriter) runSingleUpdateCmd(database, collection string, metadat
 func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, oplogs []*OplogRecord,
 	upsert bool) error {
 
+	modifiersOnly := cw.conn.RequiresUpdateModifiers()
 	var updates []bson.D
 	for _, log := range oplogs {
-		newObject, transErr := updateForReplay(log.original.partialLog, cw.fullFinishTs)
+		newObject, transErr := updateForReplay(log.original.partialLog, cw.fullFinishTs, modifiersOnly)
 		if transErr != nil {
 			if strings.HasPrefix(collection, utils.VarSystemBucketsPrefix) {
 				// transErr embeds the raw column-store binary diff, so it is left out of the log.
@@ -325,7 +326,13 @@ func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, 
 	inWindow := parseLastTimestamp(oplogs) <= cw.fullFinishTs
 	if we, ok := err.(mongo.WriteException); ok {
 		for _, failure := range we.WriteErrors {
-			if !IgnoreError(failure, "u", inWindow) && !utils.DuplicateKey(failure) {
+			allowPathError := inWindow
+			if modifiersOnly {
+				// applyOps fallbacks can change the mapping of command indices.
+				allowPathError = inWindow && len(updates) == len(oplogs) && failure.Index >= 0 && failure.Index < len(oplogs) &&
+					allowOverlapPathError(oplogs[failure.Index].original.partialLog, cw.fullFinishTs, modifiersOnly)
+			}
+			if !IgnoreError(failure, "u", allowPathError) && !utils.DuplicateKey(failure) {
 				return err
 			}
 		}

@@ -7,12 +7,14 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/event"
 	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/description"
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"go.mongodb.org/mongo-driver/mongo/readconcern"
 	"go.mongodb.org/mongo-driver/mongo/readpref"
@@ -25,6 +27,37 @@ type MongoCommunityConn struct {
 	Client *mongo.Client
 	URL    string
 	ctx    context.Context
+
+	modifiersOnly atomic.Bool
+}
+
+// RequiresUpdateModifiers reports a known pre-4.2 writable target. When no
+// writable server has been observed, keep the normal strict replay behavior.
+func (conn *MongoCommunityConn) RequiresUpdateModifiers() bool {
+	return conn.modifiersOnly.Load()
+}
+
+// Use the driver's handshake for this connection. Different replay workers
+// can write to different clusters, and a new primary can change capabilities.
+func (conn *MongoCommunityConn) observeTopology(e *event.TopologyDescriptionChangedEvent) {
+	const updatePipelineWireVersion = 8 // MongoDB 4.2
+	known := false
+	for _, server := range e.NewDescription.Servers {
+		switch server.Kind {
+		case description.Standalone, description.RSPrimary, description.Mongos:
+			if server.WireVersion == nil {
+				continue
+			}
+			known = true
+			if server.WireVersion.Max < updatePipelineWireVersion {
+				conn.modifiersOnly.Store(true)
+				return
+			}
+		}
+	}
+	if known {
+		conn.modifiersOnly.Store(false)
+	}
 }
 
 func NewMongoCommunityConn(url string, connectMode string, timeout bool, readConcern,
@@ -44,6 +77,8 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 
 	clientOps := options.Client().ApplyURI(encodedURL)
 	clientOps.SetMonitor(monitor)
+	conn := &MongoCommunityConn{URL: url}
+	clientOps.SetServerMonitor(&event.ServerMonitor{TopologyDescriptionChanged: conn.observeTopology})
 	//clientOps := options.Client().ApplyURI(url)
 
 	// tls tlsInsecure + tlsCaFile
@@ -118,11 +153,8 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 	}
 
 	l.Logger.Infof("New session to %s successfully", BlockMongoUrlPassword(url, "***"))
-	return &MongoCommunityConn{
-		Client: client,
-		URL:    url,
-		ctx:    ctx,
-	}, nil
+	conn.Client, conn.ctx = client, ctx
+	return conn, nil
 }
 
 func (conn *MongoCommunityConn) Close() {
