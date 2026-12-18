@@ -527,6 +527,7 @@ func (bw *BulkWriter) doUpdateOnInsert(database, collection string, metadata bso
 */
 func (bw *BulkWriter) doUpdate(database, collection string, metadata bson.E, oplogs []*OplogRecord, upsert bool) error {
 
+	modifiersOnly := bw.conn.RequiresUpdateModifiers()
 	var models []mongo.WriteModel
 	var modelOplogs []*OplogRecord
 	for _, log := range oplogs {
@@ -536,7 +537,7 @@ func (bw *BulkWriter) doUpdate(database, collection string, metadata bson.E, opl
 		l.Logger.Debugf("bulk_writer doUpdate: org_doc:%v", log.original.partialLog)
 		if log.original.partialLog.ObjectHasPrefix("$") {
 			var oplogErr error
-			if newObject, oplogErr = log.original.partialLog.UpdateValue(); oplogErr != nil {
+			if newObject, oplogErr = updateForReplay(log.original.partialLog, bw.fullFinishTs, modifiersOnly); oplogErr != nil {
 				// Column-store diffs in time-series buckets need the original applyOps.
 				if strings.HasPrefix(collection, utils.VarSystemBucketsPrefix) {
 					// oplogErr embeds the raw column-store binary diff, so it is left out of the log.
@@ -621,7 +622,8 @@ func (bw *BulkWriter) doUpdate(database, collection string, metadata bson.E, opl
 			if bulkErr.WriteConcernError != nil || len(bulkErr.WriteErrors) > 1 {
 				return err
 			}
-			if len(bulkErr.WriteErrors) == 1 && IgnoreError(bulkErr.WriteErrors[0], "u", inFullSyncWindow) {
+			if len(bulkErr.WriteErrors) == 1 && IgnoreError(bulkErr.WriteErrors[0], "u",
+				allowOverlapPathError(failedOplog, bw.fullFinishTs, modifiersOnly)) {
 				l.Logger.Warnf("ignore update error[%v] during full sync overlap at oplog ts[%v]", err, failedOplog.Timestamp)
 				// Ordered writes stop at the failed model. Send only the unattempted tail.
 				// Preserve SingleWriter's per-update match checks when upsert is disabled.

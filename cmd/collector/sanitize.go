@@ -843,7 +843,13 @@ func checkConnection() error {
 			if i == 0 {
 				conf.Options.TargetDBVersion, _ = utils.GetDBVersion(targetConn)
 			}
+			modifiersOnly := targetConn.RequiresUpdateModifiers()
 			targetConn.Close()
+			if modifiersOnly && conf.Options.IncrSyncExecutorOverlapPreserveTargetOnTypeMismatch &&
+				conf.Options.SyncMode != utils.VarSyncModeFull &&
+				conf.Options.IncrSyncMongoFetchMethod == utils.VarIncrSyncMongoFetchMethodOplog {
+				return fmt.Errorf("incr_sync.executor.overlap_preserve_target_on_type_mismatch requires update pipelines (MongoDB 4.2+) on target %d", i)
+			}
 		}
 	}
 

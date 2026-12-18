@@ -322,6 +322,7 @@ PRIMARY> db.c.updateOne({"a":1}, {"$set":{"b":2}})
 */
 func (sw *SingleWriter) doUpdate(database, collection string, metadata bson.E, oplogs []*OplogRecord, upsert bool) error {
 	collectionHandle := sw.conn.Client.Database(database).Collection(collection)
+	modifiersOnly := sw.conn.RequiresUpdateModifiers()
 
 	for _, log := range oplogs {
 		var update interface{}
@@ -332,7 +333,7 @@ func (sw *SingleWriter) doUpdate(database, collection string, metadata bson.E, o
 		l.Logger.Debugf("single_writer: org_doc %v", log.original.partialLog)
 		if log.original.partialLog.ObjectHasPrefix("$") {
 			var oplogErr error
-			if update, oplogErr = log.original.partialLog.UpdateValue(); oplogErr != nil {
+			if update, oplogErr = updateForReplay(log.original.partialLog, sw.fullFinishTs, modifiersOnly); oplogErr != nil {
 				// Column-store diffs in time-series buckets need the original applyOps.
 				if strings.HasPrefix(collection, utils.VarSystemBucketsPrefix) {
 					// oplogErr embeds the raw column-store binary diff, so it is left out of the log.
@@ -388,8 +389,7 @@ func (sw *SingleWriter) doUpdate(database, collection string, metadata bson.E, o
 
 		if err != nil {
 			// error can be ignored
-			if IgnoreError(err, "u",
-				utils.TimeStampToInt64(log.original.partialLog.Timestamp) <= sw.fullFinishTs) {
+			if IgnoreError(err, "u", allowOverlapPathError(log.original.partialLog, sw.fullFinishTs, modifiersOnly)) {
 				continue
 			}
 

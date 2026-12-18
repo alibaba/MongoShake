@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -117,5 +118,46 @@ func TestBulkUpdateOverlapWindow(t *testing.T) {
 				require.True(mt, updates[0].Document().Lookup("upsert").Boolean())
 			}
 		})
+	}
+}
+
+// The guarded expression handles the known overlap before the write. A
+// remaining server error still fails the batch, including the same code.
+func TestV2ArrayOverlapPropagatesWriteErrors(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	for _, mode := range []string{"bulk", "single", "command", "command mixed"} {
+		for _, failure := range []mtest.WriteError{
+			{Code: 40400, Message: "$mergeObjects requires object inputs, but input 0 is of type int"},
+			{Code: 28724, Message: "First argument to $slice must be an array, but is of type: int"},
+		} {
+			mt.Run(mode+"/"+strconv.Itoa(int(failure.Code)), func(mt *mtest.T) {
+				var update bson.D
+				require.NoError(mt, bson.UnmarshalExtJSON([]byte(`{"$v":2,"diff":{"sa":{"a":true,"l":5},"sobj":{"u":{"k":1}}}}`), false, &update))
+				record := &OplogRecord{original: &PartialLogWithCallback{partialLog: &oplog.PartialLog{
+					ParsedLog: oplog.ParsedLog{
+						Operation: "u", Namespace: "target.coll", Timestamp: overlapInWindowTs(),
+						Query: bson.D{{Key: "_id", Value: 1}}, Object: update,
+					},
+				}}}
+				conn := &utils.MongoCommunityConn{Client: mt.Client}
+				finish := utils.TimeStampToInt64(overlapWindowTs)
+				writer := NewDbWriter(conn, bson.E{}, mode == "bulk", finish)
+				records := []*OplogRecord{record}
+				failures := []mtest.WriteError{failure}
+				if mode == "command" || mode == "command mixed" {
+					writer = &CommandWriter{conn: conn, fullFinishTs: finish}
+				}
+				if mode == "command mixed" {
+					records = append(records, record)
+					failures = append(failures, mtest.WriteError{Index: 1, Code: 28, Message: "PathNotViable"})
+				}
+				mt.AddMockResponses(mtest.CreateWriteErrorsResponse(failures...))
+				err := writer.doUpdate("target", "coll", bson.E{}, records, true)
+				var serverErr mongo.ServerError
+				require.ErrorAs(mt, err, &serverErr)
+				require.True(mt, serverErr.HasErrorCode(int(failure.Code)))
+				require.Len(mt, mt.GetAllStartedEvents(), 1)
+			})
+		}
 	}
 }

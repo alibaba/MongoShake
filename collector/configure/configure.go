@@ -106,6 +106,9 @@ type Configuration struct {
 	IncrSyncFieldWhitelist                    []string `config:"incr_sync.field.whitelist"`                     // add field-level sync
 	IncrSyncFieldBlacklist                    []string `config:"incr_sync.field.blacklist"`                     // add field-level blacklist
 
+	// Only for $v:2 subdiffs in a bounded overlap with an exclusively written target.
+	IncrSyncExecutorOverlapPreserveTargetOnTypeMismatch bool `config:"incr_sync.executor.overlap_preserve_target_on_type_mismatch"` // add v2.8.10
+
 	/*---------------------------------------------------------*/
 	// inner variables, not open to user
 	CheckpointStorage             string `config:"checkpoint.storage"`

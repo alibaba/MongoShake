@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -271,9 +272,10 @@ func (cw *CommandWriter) runSingleUpdateCmd(database, collection string, metadat
 func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, oplogs []*OplogRecord,
 	upsert bool) error {
 
+	modifiersOnly := cw.conn.RequiresUpdateModifiers()
 	var updates []bson.D
 	for _, log := range oplogs {
-		newObject, transErr := log.original.partialLog.UpdateValue()
+		newObject, transErr := updateForReplay(log.original.partialLog, cw.fullFinishTs, modifiersOnly)
 		if transErr != nil {
 			if strings.HasPrefix(collection, utils.VarSystemBucketsPrefix) {
 				// transErr embeds the raw column-store binary diff, so it is left out of the log.
@@ -319,8 +321,23 @@ func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, 
 
 	l.Logger.Warnf("doUpdate failed: %v", err)
 
-	// error can be ignored
-	if IgnoreError(err, "u", parseLastTimestamp(oplogs) <= cw.fullFinishTs) {
+	// An unordered command can report a subdiff type error alongside a
+	// duplicate key or ignorable path error. HasErrorCode matches any cause.
+	inWindow := parseLastTimestamp(oplogs) <= cw.fullFinishTs
+	if we, ok := err.(mongo.WriteException); ok {
+		for _, failure := range we.WriteErrors {
+			allowPathError := inWindow
+			if modifiersOnly {
+				// applyOps fallbacks can change the mapping of command indices.
+				allowPathError = inWindow && len(updates) == len(oplogs) && failure.Index >= 0 && failure.Index < len(oplogs) &&
+					allowOverlapPathError(oplogs[failure.Index].original.partialLog, cw.fullFinishTs, modifiersOnly)
+			}
+			if !IgnoreError(failure, "u", allowPathError) && !utils.DuplicateKey(failure) {
+				return err
+			}
+		}
+	}
+	if IgnoreError(err, "u", inWindow) {
 		return nil
 	}
 

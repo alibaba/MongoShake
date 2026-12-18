@@ -2,9 +2,11 @@ package conf
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	nimo "github.com/gugemichael/nimo4go"
+	"github.com/stretchr/testify/require"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 )
@@ -30,11 +32,14 @@ func TestShippedTemplateParses(t *testing.T) {
 	// DefaultConfiguration mirrors main, since nimo does not clear the struct
 	// first and omitted keys keep their seeded value.
 	opts := DefaultConfiguration()
+	// Seed true so a missing or misspelled key cannot pass via the default.
+	opts.IncrSyncExecutorOverlapPreserveTargetOnTypeMismatch = true
 	loader := nimo.NewConfigLoader(file)
 	loader.SetDateFormat(utils.GolangSecurityTime)
 	if err := loader.Load(&opts); err != nil {
 		t.Fatalf("shipped conf/collector.conf does not parse, so collector cannot start with it: %v", err)
 	}
+	require.False(t, opts.IncrSyncExecutorOverlapPreserveTargetOnTypeMismatch)
 
 	// A parse alone is not enough: an integer key written as something nimo
 	// coerces to 0 would load fine and still be wrong. This one has to stay
@@ -45,5 +50,34 @@ func TestShippedTemplateParses(t *testing.T) {
 		t.Errorf("tunnel.kafka.producer.max_message_bytes parsed as %d; it must be a positive "+
 			"integer, otherwise sarama's 1MB default applies and large oplog batches are rejected",
 			opts.KafkaProducerMaxMessage)
+	}
+}
+
+func TestOverlapPreserveTargetOnTypeMismatchConfig(t *testing.T) {
+	const key = "incr_sync.executor.overlap_preserve_target_on_type_mismatch = "
+	for _, tc := range []struct {
+		name, line    string
+		want, invalid bool
+	}{
+		{"omitted", "", false, false},
+		{"off", key + "false", false, false},
+		{"on", key + "true", true, false},
+		{"invalid", key + "auto", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "collector.conf")
+			require.NoError(t, os.WriteFile(path, []byte("id = test\n"+tc.line+"\n"), 0600))
+			file, err := os.Open(path)
+			require.NoError(t, err)
+			defer file.Close()
+			cfg := DefaultConfiguration()
+			err = nimo.NewConfigLoader(file).Load(&cfg)
+			if tc.invalid {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, cfg.IncrSyncExecutorOverlapPreserveTargetOnTypeMismatch)
+		})
 	}
 }
