@@ -8,8 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func testURI(t *testing.T) string {
@@ -52,7 +51,7 @@ func TestMasterStatusAndNotifier(t *testing.T) {
 	masterChanged(DescendMaster)
 	assert.False(t, IsMaster())
 
-	id := primitive.NewObjectID()
+	id := bson.NewObjectID()
 	UseElectionObjectId(id)
 	assert.Equal(t, id, electionObjectId)
 }
@@ -60,7 +59,7 @@ func TestMasterStatusAndNotifier(t *testing.T) {
 func TestPromotionAndNetAddr(t *testing.T) {
 	savedID := electionObjectId
 	t.Cleanup(func() { electionObjectId = savedID })
-	id := primitive.NewObjectID()
+	id := bson.NewObjectID()
 	UseElectionObjectId(id)
 
 	p := promotion()
@@ -101,7 +100,7 @@ func TestCompeteMasterAgainstRealMongo(t *testing.T) {
 
 	savedID := electionObjectId
 	t.Cleanup(func() { electionObjectId = savedID })
-	UseElectionObjectId(primitive.NewObjectID())
+	UseElectionObjectId(bson.NewObjectID())
 
 	// first insert wins the election
 	assert.True(t, competeMasterCtx(context.Background(), coll))

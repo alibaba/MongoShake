@@ -6,8 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
@@ -59,7 +58,7 @@ func mockOplogs(length int, ddlGiven []int, noopGiven []int, txnGiven []int, sta
 					Timestamp: utils.TimeToTimestamp(startTs + int64(i)),
 					TxnNumber: &txnN[0],
 					LSID: utils.MarshalData(bson.D{
-						{"id", primitive.Binary{4, []byte{0, 1, 3, 4, 5, 6, 7}}},
+						{"id", bson.Binary{4, []byte{0, 1, 3, 4, 5, 6, 7}}},
 						{"uid", []byte{9, 8, 7, 6, 5, 4, 3, 2, 1}},
 					}),
 				},
@@ -84,7 +83,7 @@ func mockOplogs(length int, ddlGiven []int, noopGiven []int, txnGiven []int, sta
 											bson.E{"_id", 0},
 											bson.E{"x", startTs + int64(i)},
 										}},
-										bson.E{"ui", primitive.Binary{
+										bson.E{"ui", bson.Binary{
 											3,
 											[]byte{0, 1, 3, 4, 5, 6, 7},
 										}},
@@ -100,7 +99,7 @@ func mockOplogs(length int, ddlGiven []int, noopGiven []int, txnGiven []int, sta
 										bson.E{"o2", bson.D{
 											{"_id", 0},
 										}},
-										bson.E{"ui", primitive.Binary{
+										bson.E{"ui", bson.Binary{
 											3,
 											[]byte{0, 1, 3, 4, 5, 6, 7},
 										}},
@@ -111,7 +110,7 @@ func mockOplogs(length int, ddlGiven []int, noopGiven []int, txnGiven []int, sta
 										bson.E{"o", bson.D{
 											bson.E{"_id", 1},
 										}},
-										bson.E{"ui", primitive.Binary{
+										bson.E{"ui", bson.Binary{
 											3,
 											[]byte{0, 1, 3, 4, 5, 6, 7},
 										}},
@@ -121,7 +120,7 @@ func mockOplogs(length int, ddlGiven []int, noopGiven []int, txnGiven []int, sta
 						},
 						LSID: utils.MarshalData(
 							bson.D{
-								{"id", primitive.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs + int64(i))}}},
+								{"id", bson.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs + int64(i))}}},
 								{"uid", []byte{8, 7, 6, 5, 4, 3, 2, 1, byte(startTs + int64(i))}},
 							}),
 						TxnNumber:  &txnN[0],
@@ -165,7 +164,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 									bson.E{"_id", 0},
 									bson.E{"x", startTs + 0},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -181,7 +180,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 								bson.E{"o2", bson.D{
 									{"_id", 0},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -192,7 +191,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 								bson.E{"o", bson.D{
 									bson.E{"_id", 1},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -206,7 +205,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 				},
 				LSID: utils.MarshalData(
 					bson.D{
-						{"id", primitive.Binary{Subtype: 4, Data: []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
+						{"id", bson.Binary{Subtype: 4, Data: []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
 						{"uid", []byte{8, 7, 6, 5, 4, 3, 2, 1, byte(startTs)}},
 					}),
 				TxnNumber:  &txnN[0],
@@ -232,7 +231,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 									bson.E{"_id", 0},
 									bson.E{"x", startTs + 1},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -248,7 +247,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 								bson.E{"o2", bson.D{
 									{"_id", 0},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -259,7 +258,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 								bson.E{"o", bson.D{
 									bson.E{"_id", 1},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -273,7 +272,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 				},
 				LSID: utils.MarshalData(
 					bson.D{
-						{"id", primitive.Binary{Subtype: 4, Data: []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
+						{"id", bson.Binary{Subtype: 4, Data: []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
 						{"uid", []byte{8, 7, 6, 5, 4, 3, 2, 1, byte(startTs)}},
 					}),
 				TxnNumber:  &txnN[0],
@@ -317,7 +316,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 									bson.E{"_id", 0},
 									bson.E{"x", startTs + 2},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -333,7 +332,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 								bson.E{"o2", bson.D{
 									{"_id", 0},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -344,7 +343,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 								bson.E{"o", bson.D{
 									bson.E{"_id", 1},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -358,7 +357,7 @@ func mockTxnPartialOplogs(startTs int64, normalOplog bool) []*oplog.GenericOplog
 				},
 				LSID: utils.MarshalData(
 					bson.D{
-						{"id", primitive.Binary{Subtype: 4, Data: []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
+						{"id", bson.Binary{Subtype: 4, Data: []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
 						{"uid", []byte{8, 7, 6, 5, 4, 3, 2, 1, byte(startTs)}},
 					}),
 				TxnNumber:  &txnN[0],
@@ -395,7 +394,7 @@ func mockDisTxnOplogs(startTs int64, normalOplog bool, isCommit bool) []*oplog.G
 									bson.E{"_id", 0},
 									bson.E{"x", startTs + 0},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -411,7 +410,7 @@ func mockDisTxnOplogs(startTs int64, normalOplog bool, isCommit bool) []*oplog.G
 								bson.E{"o2", bson.D{
 									{"_id", 0},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -422,7 +421,7 @@ func mockDisTxnOplogs(startTs int64, normalOplog bool, isCommit bool) []*oplog.G
 								bson.E{"o", bson.D{
 									bson.E{"_id", 1},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -436,7 +435,7 @@ func mockDisTxnOplogs(startTs int64, normalOplog bool, isCommit bool) []*oplog.G
 				},
 				LSID: utils.MarshalData(
 					bson.D{
-						{"id", primitive.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
+						{"id", bson.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
 						{"uid", []byte{8, 7, 6, 5, 4, 3, 2, 1, byte(startTs)}},
 					}),
 				TxnNumber:  &txnN[0],
@@ -492,7 +491,7 @@ func mockDisTxnOplogs(startTs int64, normalOplog bool, isCommit bool) []*oplog.G
 				Object:    tmpO,
 				LSID: utils.MarshalData(
 					bson.D{
-						{"id", primitive.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
+						{"id", bson.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
 						{"uid", []byte{8, 7, 6, 5, 4, 3, 2, 1, byte(startTs)}},
 					}),
 				TxnNumber:  &txnN[0],
@@ -529,7 +528,7 @@ func mockDisTxnPartialOplogs(startTs int64, normalOplog bool, isCommit bool) []*
 									bson.E{"_id", 0},
 									bson.E{"x", startTs + 0},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -545,7 +544,7 @@ func mockDisTxnPartialOplogs(startTs int64, normalOplog bool, isCommit bool) []*
 								bson.E{"o2", bson.D{
 									{"_id", 0},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -556,7 +555,7 @@ func mockDisTxnPartialOplogs(startTs int64, normalOplog bool, isCommit bool) []*
 								bson.E{"o", bson.D{
 									bson.E{"_id", 1},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -570,7 +569,7 @@ func mockDisTxnPartialOplogs(startTs int64, normalOplog bool, isCommit bool) []*
 				},
 				LSID: utils.MarshalData(
 					bson.D{
-						{"id", primitive.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
+						{"id", bson.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
 						{"uid", []byte{8, 7, 6, 5, 4, 3, 2, 1, byte(startTs)}},
 					}),
 				TxnNumber:  &txnN[0],
@@ -596,7 +595,7 @@ func mockDisTxnPartialOplogs(startTs int64, normalOplog bool, isCommit bool) []*
 									bson.E{"_id", 0},
 									bson.E{"x", startTs + 1},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -612,7 +611,7 @@ func mockDisTxnPartialOplogs(startTs int64, normalOplog bool, isCommit bool) []*
 								bson.E{"o2", bson.D{
 									{"_id", 0},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -623,7 +622,7 @@ func mockDisTxnPartialOplogs(startTs int64, normalOplog bool, isCommit bool) []*
 								bson.E{"o", bson.D{
 									bson.E{"_id", 1},
 								}},
-								bson.E{"ui", primitive.Binary{
+								bson.E{"ui", bson.Binary{
 									3,
 									[]byte{0, 1, 3, 4, 5, 6, 7},
 								}},
@@ -637,7 +636,7 @@ func mockDisTxnPartialOplogs(startTs int64, normalOplog bool, isCommit bool) []*
 				},
 				LSID: utils.MarshalData(
 					bson.D{
-						{"id", primitive.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
+						{"id", bson.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
 						{"uid", []byte{8, 7, 6, 5, 4, 3, 2, 1, byte(startTs)}},
 					}),
 				TxnNumber:  &txnN[0],
@@ -693,7 +692,7 @@ func mockDisTxnPartialOplogs(startTs int64, normalOplog bool, isCommit bool) []*
 				Object:    tmpO,
 				LSID: utils.MarshalData(
 					bson.D{
-						{"id", primitive.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
+						{"id", bson.Binary{4, []byte{0, 1, 3, 4, 5, 6, byte(startTs)}}},
 						{"uid", []byte{8, 7, 6, 5, 4, 3, 2, 1, byte(startTs)}},
 					}),
 				TxnNumber:  &txnN[0],

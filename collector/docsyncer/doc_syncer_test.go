@@ -8,8 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
@@ -609,7 +608,7 @@ func TestCheckIndexKeyTypeConsistency(t *testing.T) {
 			name: "mixed types: int + ObjectId - should fail",
 			docs: []interface{}{
 				bson.D{{"_id", int32(1)}},
-				bson.D{{"_id", primitive.NewObjectID()}},
+				bson.D{{"_id", bson.NewObjectID()}},
 			},
 			expected: false,
 		},
@@ -617,7 +616,7 @@ func TestCheckIndexKeyTypeConsistency(t *testing.T) {
 			name: "mixed types: string + ObjectId - should fail",
 			docs: []interface{}{
 				bson.D{{"_id", "hello"}},
-				bson.D{{"_id", primitive.NewObjectID()}},
+				bson.D{{"_id", bson.NewObjectID()}},
 			},
 			expected: false,
 		},

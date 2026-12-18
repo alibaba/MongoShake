@@ -8,8 +8,7 @@ import (
 	"testing"
 
 	. "github.com/smartystreets/goconvey/convey"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 const (
@@ -58,13 +57,13 @@ func getOpsForCase(name string, data bson.Raw) ([]ParsedLog, error) {
 	if err != nil {
 		return nil, fmt.Errorf("couldn't find ops for case %s: %v", name, err)
 	}
-	rawOps, err := rawArray.Array().Elements()
+	rawOps, err := rawArray.Array().Values()
 	if err != nil {
 		return nil, fmt.Errorf("couldn't extract array elements for case %s: %v", name, err)
 	}
 	ops := make([]ParsedLog, len(rawOps))
 	for i, e := range rawOps {
-		err := e.Value().Unmarshal(&ops[i])
+		err := e.Unmarshal(&ops[i])
 		if err != nil {
 			return nil, fmt.Errorf("couldn't unmarshal op %d for case %s: %v", i, name, err)
 		}
@@ -295,19 +294,19 @@ func TestOldestTimestamp(t *testing.T) {
 	buffer := NewBuffer()
 	// With no transactions, oldest active is zero value
 	oldest := buffer.OldestOpTime()
-	zeroTimestamp := primitive.Timestamp{}
+	zeroTimestamp := bson.Timestamp{}
 	if oldest.Timestamp != zeroTimestamp {
 		t.Errorf("expected zero timestamp, but got %v", oldest.Timestamp)
 	}
 	// Constructing manually requires pointers to int64, so they can't be constants.
 	txnN := []int64{0, 1}
-	previous, err := bson.Marshal(bson.D{{Key: "ts", Value: primitive.Timestamp{T: 1234, I: 1}}})
+	previous, err := bson.Marshal(bson.D{{Key: "ts", Value: bson.Timestamp{T: 1234, I: 1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ops := []ParsedLog{
 		{
-			Timestamp: primitive.Timestamp{T: 1234, I: 1},
+			Timestamp: bson.Timestamp{T: 1234, I: 1},
 			LSID:      bson.Raw{0, 0, 0, 0, 1},
 			TxnNumber: &txnN[0],
 			Operation: "c",
@@ -318,7 +317,7 @@ func TestOldestTimestamp(t *testing.T) {
 			},
 		},
 		{
-			Timestamp: primitive.Timestamp{T: 1235, I: 1},
+			Timestamp: bson.Timestamp{T: 1235, I: 1},
 			LSID:      bson.Raw{0, 0, 0, 0, 2},
 			TxnNumber: &txnN[1],
 			Operation: "c",
@@ -329,7 +328,7 @@ func TestOldestTimestamp(t *testing.T) {
 			},
 		},
 		{
-			Timestamp:  primitive.Timestamp{T: 1236, I: 1},
+			Timestamp:  bson.Timestamp{T: 1236, I: 1},
 			PrevOpTime: previous,
 			LSID:       bson.Raw{0, 0, 0, 0, 1},
 			TxnNumber:  &txnN[0],
@@ -357,7 +356,7 @@ func TestOldestTimestamp(t *testing.T) {
 	}
 	// With uncommitted transactions, we should see the oldest among them.
 	oldest = buffer.OldestOpTime()
-	expect := primitive.Timestamp{T: 1234, I: 1}
+	expect := bson.Timestamp{T: 1234, I: 1}
 	if oldest.Timestamp != expect {
 		t.Fatalf("expected timestamp %v, but got %v", expect, oldest)
 	}
@@ -367,13 +366,13 @@ func TestExtractInnerOps(t *testing.T) {
 	txnN := []int64{0}
 	term := []int64{1}
 	hash := []int64{2}
-	timestamp := primitive.Timestamp{T: 1234, I: 1}
+	timestamp := bson.Timestamp{T: 1234, I: 1}
 	Convey(
 		"extracted oplogs from transaction oplog should have the same timestamp, term and hash",
 		t,
 		func() {
 			op := ParsedLog{
-				Timestamp: primitive.Timestamp{T: 1234, I: 1},
+				Timestamp: bson.Timestamp{T: 1234, I: 1},
 				Term:      &term[0],
 				Hash:      &hash[0],
 				LSID:      bson.Raw{0, 0, 0, 0, 1},

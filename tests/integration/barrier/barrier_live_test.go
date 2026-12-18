@@ -16,10 +16,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // Opt-in live test: only accepts loopback MongoDB servers and creates unique
@@ -39,9 +38,9 @@ func TestBarrierLive(t *testing.T) {
 	require.NotEqual(t, sourceURI, targetURI)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	source, err := mongo.Connect(ctx, options.Client().ApplyURI(sourceURI).SetRetryWrites(false).SetServerSelectionTimeout(3*time.Second))
+	source, err := mongo.Connect(options.Client().ApplyURI(sourceURI).SetRetryWrites(false).SetServerSelectionTimeout(3 * time.Second))
 	require.NoError(t, err)
-	target, err := mongo.Connect(ctx, options.Client().ApplyURI(targetURI).SetServerSelectionTimeout(3*time.Second))
+	target, err := mongo.Connect(options.Client().ApplyURI(targetURI).SetServerSelectionTimeout(3 * time.Second))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = source.Disconnect(context.Background())
@@ -357,12 +356,12 @@ log.flush = true
 	}
 }
 
-func timestampValue(ts primitive.Timestamp) int64 { return int64(ts.T)<<32 | int64(ts.I) }
+func timestampValue(ts bson.Timestamp) int64 { return int64(ts.T)<<32 | int64(ts.I) }
 
-func lastOplogTS(t *testing.T, ctx context.Context, client *mongo.Client) primitive.Timestamp {
+func lastOplogTS(t *testing.T, ctx context.Context, client *mongo.Client) bson.Timestamp {
 	t.Helper()
 	var last struct {
-		TS primitive.Timestamp `bson:"ts"`
+		TS bson.Timestamp `bson:"ts"`
 	}
 	require.NoError(t, client.Database("local").Collection("oplog.rs").FindOne(ctx, bson.D{}, options.FindOne().SetSort(bson.D{{Key: "$natural", Value: -1}})).Decode(&last))
 	return last.TS
@@ -390,7 +389,7 @@ func prepareAndCommit(t *testing.T, ctx context.Context, client *mongo.Client, d
 		{Key: "txnNumber", Value: txnNumber}, {Key: "startTransaction", Value: true}, {Key: "autocommit", Value: false},
 	}).Err())
 	var prepared struct {
-		TS primitive.Timestamp `bson:"prepareTimestamp"`
+		TS bson.Timestamp `bson:"prepareTimestamp"`
 	}
 	require.NoError(t, client.Database("admin").RunCommand(sc, bson.D{{Key: "prepareTransaction", Value: 1}, {Key: "txnNumber", Value: txnNumber}, {Key: "autocommit", Value: false}}).Decode(&prepared))
 	require.NotZero(t, prepared.TS.T)

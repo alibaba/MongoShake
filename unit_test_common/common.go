@@ -1,13 +1,13 @@
 package unit_test_common
 
 import (
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 func FetchAllDocumentBsonD(client *mongo.Client, testDb string, testCollection string,
-	opts *options.FindOptions) ([]bson.D, error) {
+	opts options.Lister[options.FindOptions]) ([]bson.D, error) {
 	cursor, _ := client.Database(testDb).Collection(testCollection).Find(nil, bson.M{}, opts)
 
 	result := make([]bson.D, 0)
@@ -23,7 +23,7 @@ func FetchAllDocumentBsonD(client *mongo.Client, testDb string, testCollection s
 }
 
 func FetchAllDocumentBsonM(client *mongo.Client, testDb string, testCollection string,
-	opts *options.FindOptions) ([]bson.M, error) {
+	opts options.Lister[options.FindOptions]) ([]bson.M, error) {
 
 	cursor, _ := client.Database(testDb).Collection(testCollection).Find(nil, bson.M{}, opts)
 

@@ -1,11 +1,11 @@
 package main
 
 import (
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -99,15 +99,15 @@ func TestSelectLeaderUseConfiguredElectionID(t *testing.T) {
 		waitMasterPromotionFunc = originWaitMasterPromotion
 	}()
 
-	expected, err := primitive.ObjectIDFromHex("66e3ffdd9df1af8e2308fb53")
+	expected, err := bson.ObjectIDFromHex("66e3ffdd9df1af8e2308fb53")
 	assert.NoError(t, err, "should be equal")
 
-	var actual primitive.ObjectID
+	var actual bson.ObjectID
 	becomeMasterCall := make(chan struct {
 		uri string
 		db  string
 	}, 1)
-	useElectionObjectIdFunc = func(objectID primitive.ObjectID) {
+	useElectionObjectIdFunc = func(objectID bson.ObjectID) {
 		actual = objectID
 	}
 	becomeMasterFunc = func(uri string, db string) error {

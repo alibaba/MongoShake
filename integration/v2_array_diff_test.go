@@ -9,9 +9,8 @@ import (
 
 	"github.com/alibaba/MongoShake/v2/oplog"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // Use explicit diffs so the server cannot turn the test into a whole-array
@@ -21,7 +20,7 @@ func TestV2ArrayDiffReplay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	defer client.Disconnect(ctx)
-	coll := client.Database("arraydiff").Collection(primitive.NewObjectID().Hex())
+	coll := client.Database("arraydiff").Collection(bson.NewObjectID().Hex())
 	// A collection's collation must not affect which BSON keys are removed.
 	require.NoError(t, coll.Database().CreateCollection(ctx, coll.Name(),
 		options.CreateCollection().SetCollation(&options.Collation{Locale: "en", Strength: 1})))

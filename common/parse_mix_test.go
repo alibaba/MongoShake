@@ -5,14 +5,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestGetKeyAndIndex(t *testing.T) {
 	doc := bson.D{
-		primitive.E{Key: "_id", Value: 7},
-		primitive.E{Key: "x", Value: 9},
+		bson.E{Key: "_id", Value: 7},
+		bson.E{Key: "x", Value: 9},
 	}
 	assert.Equal(t, 7, GetKey(doc, "_id"))
 	assert.Equal(t, 9, GetKey(doc, "x"))
@@ -33,13 +32,13 @@ func TestGetKeyAndIndex(t *testing.T) {
 }
 
 func TestSetFiledUpdatesExisting(t *testing.T) {
-	doc := bson.D{primitive.E{Key: "x", Value: 1}}
+	doc := bson.D{bson.E{Key: "x", Value: 1}}
 	SetFiled(doc, "x", 42, false)
 	assert.Equal(t, 42, doc[0].Value)
 }
 
 func TestMarshalData(t *testing.T) {
-	raw := MarshalData(bson.D{primitive.E{Key: "a", Value: 1}})
+	raw := MarshalData(bson.D{bson.E{Key: "a", Value: 1}})
 	require.NotNil(t, raw)
 	var back bson.M
 	require.NoError(t, bson.Unmarshal(raw, &back))

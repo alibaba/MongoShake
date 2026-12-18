@@ -11,9 +11,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/alibaba/MongoShake/v2/collector/ckpt"
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
@@ -752,7 +752,7 @@ func TestFetchIndexes(t *testing.T) {
 		index1, err := conn.Client.Database(testDb).Collection("c1").Indexes().CreateOne(context.Background(),
 			mongo.IndexModel{
 				Keys:    bson.D{{"x", 1}, {"y", 1}},
-				Options: &options.IndexOptions{},
+				Options: options.Index(),
 			})
 		assert.Equal(t, nil, err, "should be equal")
 
@@ -760,7 +760,7 @@ func TestFetchIndexes(t *testing.T) {
 		index2, err := conn.Client.Database(testDb).Collection("c1").Indexes().CreateOne(context.Background(),
 			mongo.IndexModel{
 				Keys:    bson.D{{"wwwww", 1}},
-				Options: &options.IndexOptions{},
+				Options: options.Index(),
 			})
 		assert.Equal(t, nil, err, "should be equal")
 
@@ -768,7 +768,7 @@ func TestFetchIndexes(t *testing.T) {
 		index3, err := conn.Client.Database(testDb).Collection("c2").Indexes().CreateOne(context.Background(),
 			mongo.IndexModel{
 				Keys:    bson.D{{"hello", "hashed"}},
-				Options: &options.IndexOptions{},
+				Options: options.Index(),
 			})
 		assert.Equal(t, nil, err, "should be equal")
 

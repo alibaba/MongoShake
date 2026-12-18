@@ -6,13 +6,13 @@ package main
 import (
 	"flag"
 	"fmt"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"os"
 	"runtime/debug"
 	"strconv"
 	"syscall"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/coordinator"
@@ -228,7 +228,7 @@ func selectLeader() {
 	// first of all. ensure we are the Master
 	if conf.Options.MasterQuorum && conf.Options.CheckpointStorage == utils.VarCheckpointStorageDatabase {
 		// election become to Master. keep waiting if we are the candidate. election id must be fixed
-		objectId, err := primitive.ObjectIDFromHex(conf.Options.MasterQuorumElectionID)
+		objectId, err := bson.ObjectIDFromHex(conf.Options.MasterQuorumElectionID)
 		if err != nil {
 			crash(fmt.Sprintf("master_quorum.election_id is invalid: %v", err), -4)
 		}

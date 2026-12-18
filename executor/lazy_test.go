@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/alibaba/MongoShake/v2/unit_test_common/mtest"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/transform"
@@ -18,7 +17,7 @@ import (
 func lazyRecord(t testing.TB, op string, object bson.D) (*OplogRecord, []byte) {
 	t.Helper()
 	raw, err := bson.Marshal(bson.D{
-		{"ts", primitive.Timestamp{T: 100, I: 1}}, {"op", op}, {"ns", "source.coll"},
+		{"ts", bson.Timestamp{T: 100, I: 1}}, {"op", op}, {"ns", "source.coll"},
 		{"o", object}, {"o2", bson.D{{"_id", int32(1)}}},
 	})
 	require.NoError(t, err)
@@ -88,11 +87,11 @@ func TestLazyWriters(t *testing.T) {
 				expected := tc.object
 				switch event.CommandName {
 				case "insert":
-					sent = event.Command.Lookup("documents").Array().Index(0).Value().Document()
+					sent = event.Command.Lookup("documents").Array().Index(0).Document()
 				case "delete":
-					sent = event.Command.Lookup("deletes").Array().Index(0).Value().Document().Lookup("q").Document()
+					sent = event.Command.Lookup("deletes").Array().Index(0).Document().Lookup("q").Document()
 				case "update":
-					update := event.Command.Lookup("updates").Array().Index(0).Value().Document()
+					update := event.Command.Lookup("updates").Array().Index(0).Document()
 					require.Equal(mt, int32(1), update.Lookup("q", "_id").Int32())
 					sent = update.Lookup("u").Document()
 					if tc.name == "updateOnInsert" {
@@ -188,7 +187,7 @@ func TestLazyApplyOpsFallback(t *testing.T) {
 				writer = &CommandWriter{conn: conn}
 			}
 			object := bson.D{{"$v", int32(2)}, {"diff", bson.D{{"sdata", bson.D{
-				{"b", primitive.Binary{Subtype: 7, Data: []byte{1, 2}}},
+				{"b", bson.Binary{Subtype: 7, Data: []byte{1, 2}}},
 			}}}}}
 			record, raw := lazyRecord(mt, "u", object)
 			log := record.original.partialLog
@@ -198,7 +197,7 @@ func TestLazyApplyOpsFallback(t *testing.T) {
 			event := mt.GetStartedEvent()
 			require.NotNil(mt, event)
 			require.Equal(mt, "applyOps", event.CommandName)
-			inner := event.Command.Lookup("applyOps").Array().Index(0).Value().Document()
+			inner := event.Command.Lookup("applyOps").Array().Index(0).Document()
 			require.Equal(mt, log.Namespace, inner.Lookup("ns").StringValue())
 			require.Equal(mt, bson.Raw(raw).Lookup("o").Value, inner.Lookup("o").Value)
 			require.Equal(mt, bson.Raw(raw).Lookup("o2").Value, inner.Lookup("o2").Value)

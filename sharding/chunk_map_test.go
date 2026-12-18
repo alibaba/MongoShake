@@ -4,18 +4,17 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // uuidOf builds a deterministic 16-byte subtype-4 Binary, the shape
 // config.chunks / config.collections use for "uuid".
-func uuidOf(fill byte) primitive.Binary {
+func uuidOf(fill byte) bson.Binary {
 	data := make([]byte, 16)
 	for i := range data {
 		data[i] = fill
 	}
-	return primitive.Binary{Subtype: 0x04, Data: data}
+	return bson.Binary{Subtype: 0x04, Data: data}
 }
 
 func rawOf(t *testing.T, d bson.D) *bson.Raw {
@@ -50,12 +49,12 @@ func TestChunkDocDecodesBothShapes(t *testing.T) {
 	t.Run("5.0+ shape carries uuid and no ns", func(t *testing.T) {
 		u := uuidOf(0x11)
 		raw, err := bson.Marshal(bson.D{
-			{Key: "_id", Value: primitive.ObjectID{}},
+			{Key: "_id", Value: bson.ObjectID{}},
 			{Key: "uuid", Value: u},
-			{Key: "min", Value: bson.D{{Key: "k", Value: primitive.MinKey{}}}},
-			{Key: "max", Value: bson.D{{Key: "k", Value: primitive.MaxKey{}}}},
+			{Key: "min", Value: bson.D{{Key: "k", Value: bson.MinKey{}}}},
+			{Key: "max", Value: bson.D{{Key: "k", Value: bson.MaxKey{}}}},
 			{Key: "shard", Value: "shard1"},
-			{Key: "lastmod", Value: primitive.Timestamp{T: 1, I: 0}},
+			{Key: "lastmod", Value: bson.Timestamp{T: 1, I: 0}},
 			{Key: "history", Value: []bson.M{}},
 		})
 		assert.NoError(t, err)
@@ -72,12 +71,12 @@ func TestChunkDocDecodesBothShapes(t *testing.T) {
 
 	t.Run("pre-5.0 shape carries ns and no uuid", func(t *testing.T) {
 		raw, err := bson.Marshal(bson.D{
-			{Key: "_id", Value: primitive.ObjectID{}},
+			{Key: "_id", Value: bson.ObjectID{}},
 			{Key: "ns", Value: "mst.probe"},
-			{Key: "min", Value: bson.D{{Key: "k", Value: primitive.MinKey{}}}},
-			{Key: "max", Value: bson.D{{Key: "k", Value: primitive.MaxKey{}}}},
+			{Key: "min", Value: bson.D{{Key: "k", Value: bson.MinKey{}}}},
+			{Key: "max", Value: bson.D{{Key: "k", Value: bson.MaxKey{}}}},
 			{Key: "shard", Value: "shard1"},
-			{Key: "lastmodEpoch", Value: primitive.ObjectID{}},
+			{Key: "lastmodEpoch", Value: bson.ObjectID{}},
 		})
 		assert.NoError(t, err)
 
@@ -96,8 +95,8 @@ func TestCollectionDocDecodes(t *testing.T) {
 	u := uuidOf(0x22)
 	raw, err := bson.Marshal(bson.D{
 		{Key: "_id", Value: "mst.probe"},
-		{Key: "lastmodEpoch", Value: primitive.ObjectID{}},
-		{Key: "lastmod", Value: primitive.Timestamp{T: 1, I: 0}},
+		{Key: "lastmodEpoch", Value: bson.ObjectID{}},
+		{Key: "lastmod", Value: bson.Timestamp{T: 1, I: 0}},
 		{Key: "uuid", Value: u},
 		{Key: "key", Value: bson.D{{Key: "a", Value: int32(1)}, {Key: "b", Value: "hashed"}}},
 		{Key: "unique", Value: false},
@@ -129,7 +128,7 @@ func TestBuildCollectionIndex_ResolvesByNsAndByUUID(t *testing.T) {
 	)
 
 	t.Run("by ns (pre-5.0 chunk)", func(t *testing.T) {
-		m, err := idx.resolve("db.ranged", primitive.Binary{})
+		m, err := idx.resolve("db.ranged", bson.Binary{})
 		assert.NoError(t, err)
 		assert.Equal(t, "db.ranged", m.ns)
 		assert.Equal(t, []string{"a"}, m.keys)
@@ -170,12 +169,12 @@ func TestResolve_Failures(t *testing.T) {
 	})
 
 	t.Run("chunk carries neither ns nor uuid", func(t *testing.T) {
-		_, err := idx.resolve("", primitive.Binary{})
+		_, err := idx.resolve("", bson.Binary{})
 		assert.Error(t, err)
 	})
 
 	t.Run("unknown ns and no uuid", func(t *testing.T) {
-		_, err := idx.resolve("db.ghost", primitive.Binary{})
+		_, err := idx.resolve("db.ghost", bson.Binary{})
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "db.ghost")
 	})
@@ -192,7 +191,7 @@ func TestBuildCollectionIndex_Errors(t *testing.T) {
 
 	t.Run("empty input yields an empty usable index", func(t *testing.T) {
 		idx := mustIndex(t)
-		_, err := idx.resolve("db.any", primitive.Binary{})
+		_, err := idx.resolve("db.any", bson.Binary{})
 		assert.Error(t, err)
 	})
 }
@@ -263,8 +262,8 @@ func TestBuildChunkMap_SkippedCollectionDoesNotPanic(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	minRaw := rawOf(t, bson.D{{Key: "k", Value: primitive.MinKey{}}})
-	maxRaw := rawOf(t, bson.D{{Key: "k", Value: primitive.MaxKey{}}})
+	minRaw := rawOf(t, bson.D{{Key: "k", Value: bson.MinKey{}}})
+	maxRaw := rawOf(t, bson.D{{Key: "k", Value: bson.MaxKey{}}})
 	got, err := buildChunkMap(testShardMap(), idx, []ChunkDoc{
 		{UUID: good, Shard: "shard1", Min: minRaw, Max: maxRaw},
 		{UUID: skipped, Shard: "shard2", Min: minRaw, Max: maxRaw},
@@ -292,14 +291,14 @@ func TestBuildChunkMap_UUIDOnlyChunks(t *testing.T) {
 		{
 			UUID:  u,
 			Shard: "shard1",
-			Min:   rawOf(t, bson.D{{Key: "k", Value: primitive.MinKey{}}}),
+			Min:   rawOf(t, bson.D{{Key: "k", Value: bson.MinKey{}}}),
 			Max:   rawOf(t, bson.D{{Key: "k", Value: int32(50)}}),
 		},
 		{
 			UUID:  u,
 			Shard: "shard2",
 			Min:   rawOf(t, bson.D{{Key: "k", Value: int32(50)}}),
-			Max:   rawOf(t, bson.D{{Key: "k", Value: primitive.MaxKey{}}}),
+			Max:   rawOf(t, bson.D{{Key: "k", Value: bson.MaxKey{}}}),
 		},
 	}
 
@@ -317,10 +316,10 @@ func TestBuildChunkMap_UUIDOnlyChunks(t *testing.T) {
 	assert.Equal(t, []string{RangedShard}, got["rs1"]["db.ranged"].ShardTypes)
 
 	// boundary values must round-trip, not just the count
-	assert.Equal(t, primitive.MinKey{}, got["rs1"]["db.ranged"].Chunks[0].Mins[0])
+	assert.Equal(t, bson.MinKey{}, got["rs1"]["db.ranged"].Chunks[0].Mins[0])
 	assert.Equal(t, int32(50), got["rs1"]["db.ranged"].Chunks[0].Maxs[0])
 	assert.Equal(t, int32(50), got["rs2"]["db.ranged"].Chunks[0].Mins[0])
-	assert.Equal(t, primitive.MaxKey{}, got["rs2"]["db.ranged"].Chunks[0].Maxs[0])
+	assert.Equal(t, bson.MaxKey{}, got["rs2"]["db.ranged"].Chunks[0].Maxs[0])
 }
 
 // TestBuildChunkMap_NsAndUUIDShapesAgree is the strongest guard against the
@@ -330,9 +329,9 @@ func TestBuildChunkMap_NsAndUUIDShapesAgree(t *testing.T) {
 	u := uuidOf(0x0b)
 	idx := mustIndex(t, CollectionDoc{Ns: "db.ranged", UUID: u, Key: bson.D{{Key: "k", Value: int32(1)}}})
 
-	minRaw := rawOf(t, bson.D{{Key: "k", Value: primitive.MinKey{}}})
+	minRaw := rawOf(t, bson.D{{Key: "k", Value: bson.MinKey{}}})
 	midRaw := rawOf(t, bson.D{{Key: "k", Value: int32(50)}})
-	maxRaw := rawOf(t, bson.D{{Key: "k", Value: primitive.MaxKey{}}})
+	maxRaw := rawOf(t, bson.D{{Key: "k", Value: bson.MaxKey{}}})
 
 	oldShape := []ChunkDoc{
 		{Ns: "db.ranged", Shard: "shard1", Min: minRaw, Max: midRaw},
@@ -383,8 +382,8 @@ func TestBuildChunkMap_CompoundHashedViaUUID(t *testing.T) {
 func TestBuildChunkMap_Guards(t *testing.T) {
 	u := uuidOf(0x0d)
 	idx := mustIndex(t, CollectionDoc{Ns: "db.ranged", UUID: u, Key: bson.D{{Key: "k", Value: int32(1)}}})
-	minRaw := rawOf(t, bson.D{{Key: "k", Value: primitive.MinKey{}}})
-	maxRaw := rawOf(t, bson.D{{Key: "k", Value: primitive.MaxKey{}}})
+	minRaw := rawOf(t, bson.D{{Key: "k", Value: bson.MinKey{}}})
+	maxRaw := rawOf(t, bson.D{{Key: "k", Value: bson.MaxKey{}}})
 
 	t.Run("no chunks at all is fine", func(t *testing.T) {
 		// A cluster with no sharded collections has an empty config.chunks.
@@ -407,7 +406,7 @@ func TestBuildChunkMap_Guards(t *testing.T) {
 
 	t.Run("min/max width mismatch errors instead of panicking", func(t *testing.T) {
 		// collection is sharded on {k} but the chunk carries {k, extra}
-		wide := rawOf(t, bson.D{{Key: "k", Value: primitive.MinKey{}}, {Key: "extra", Value: int32(1)}})
+		wide := rawOf(t, bson.D{{Key: "k", Value: bson.MinKey{}}, {Key: "extra", Value: int32(1)}})
 		_, err := buildChunkMap(testShardMap(), idx, []ChunkDoc{
 			{UUID: u, Shard: "shard1", Min: wide, Max: maxRaw},
 		})
@@ -415,7 +414,7 @@ func TestBuildChunkMap_Guards(t *testing.T) {
 	})
 
 	t.Run("min/max key names must match the shard key", func(t *testing.T) {
-		wrong := rawOf(t, bson.D{{Key: "other", Value: primitive.MinKey{}}})
+		wrong := rawOf(t, bson.D{{Key: "other", Value: bson.MinKey{}}})
 		_, err := buildChunkMap(testShardMap(), idx, []ChunkDoc{
 			{UUID: u, Shard: "shard1", Min: wrong, Max: maxRaw},
 		})
@@ -441,7 +440,7 @@ func TestBuildChunkMap_Guards(t *testing.T) {
 
 	t.Run("max key names must match the shard key", func(t *testing.T) {
 		// min is fine, only max disagrees — exercises the second validation loop
-		wrongMax := rawOf(t, bson.D{{Key: "other", Value: primitive.MaxKey{}}})
+		wrongMax := rawOf(t, bson.D{{Key: "other", Value: bson.MaxKey{}}})
 		_, err := buildChunkMap(testShardMap(), idx, []ChunkDoc{
 			{UUID: u, Shard: "shard1", Min: minRaw, Max: wrongMax},
 		})
@@ -459,8 +458,8 @@ func TestBuildChunkMap_NoChunkResolved(t *testing.T) {
 	chunks := []ChunkDoc{{
 		UUID:  uuidOf(0xff),
 		Shard: "shard1",
-		Min:   rawOf(t, bson.D{{Key: "k", Value: primitive.MinKey{}}}),
-		Max:   rawOf(t, bson.D{{Key: "k", Value: primitive.MaxKey{}}}),
+		Min:   rawOf(t, bson.D{{Key: "k", Value: bson.MinKey{}}}),
+		Max:   rawOf(t, bson.D{{Key: "k", Value: bson.MaxKey{}}}),
 	}}
 
 	_, err := buildChunkMap(testShardMap(), emptyIdx, chunks)
@@ -475,8 +474,8 @@ func TestBuildChunkMap_NoChunkResolved(t *testing.T) {
 func TestBuildChunkMap_SingleUnresolvableChunkIsSkipped(t *testing.T) {
 	u := uuidOf(0x0e)
 	idx := mustIndex(t, CollectionDoc{Ns: "db.ranged", UUID: u, Key: bson.D{{Key: "k", Value: int32(1)}}})
-	minRaw := rawOf(t, bson.D{{Key: "k", Value: primitive.MinKey{}}})
-	maxRaw := rawOf(t, bson.D{{Key: "k", Value: primitive.MaxKey{}}})
+	minRaw := rawOf(t, bson.D{{Key: "k", Value: bson.MinKey{}}})
+	maxRaw := rawOf(t, bson.D{{Key: "k", Value: bson.MaxKey{}}})
 
 	chunks := []ChunkDoc{
 		{UUID: u, Shard: "shard1", Min: minRaw, Max: maxRaw},
