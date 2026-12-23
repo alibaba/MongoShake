@@ -23,10 +23,119 @@ import (
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
 
+type sanitizedTargetError struct {
+	msg string
+	err error
+}
+
+func (e *sanitizedTargetError) Error() string { return e.msg }
+func (e *sanitizedTargetError) Unwrap() error { return e.err }
+
+func appendQuerySecrets(values []string, query string) []string {
+	values = append(values, query)
+	addValue := func(v string) {
+		if v == "" {
+			return
+		}
+		values = append(values, v)
+		// authMechanismProperties uses "KEY:SECRET" and may carry several
+		// comma/semicolon-separated tokens. Register each component so an error
+		// echoing only the token is redacted.
+		for _, part := range strings.FieldsFunc(v, func(r rune) bool {
+			return r == ':' || r == ',' || r == ';'
+		}) {
+			if part != "" {
+				values = append(values, part)
+			}
+		}
+	}
+	// Parse manually: the driver splits options on both '&' and ';', and
+	// ParseQuery rejects the whole query on a single malformed escape even
+	// though the rest of the values may still be echoed verbatim.
+	for _, pair := range strings.FieldsFunc(query, func(r rune) bool {
+		return r == '&' || r == ';'
+	}) {
+		_, rawVal, ok := strings.Cut(pair, "=")
+		if !ok || rawVal == "" {
+			continue
+		}
+		addValue(rawVal)
+		if decoded, err := url.QueryUnescape(rawVal); err == nil && decoded != rawVal {
+			addValue(decoded)
+		}
+	}
+	return values
+}
+
+// sanitizeTargetError keeps driver diagnostics but replaces the raw target,
+// userinfo and query values that may have been echoed into the message.
+func sanitizeTargetError(err error, encodedURL, rawURL string) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	target := safeMongoTargetFor(encodedURL, rawURL)
+	changed := false
+	replace := func(old string) {
+		if old != "" && strings.Contains(msg, old) {
+			msg = strings.ReplaceAll(msg, old, target)
+			changed = true
+		}
+	}
+	replace(rawURL)
+	replace(encodedURL)
+
+	values := make([]string, 0, 12)
+	for _, candidate := range []string{encodedURL, rawURL} {
+		// Query values and userinfo must be extracted even when the authority is
+		// malformed (url.Parse would reject it) or a query value contains an
+		// invalid escape such as %zz (url.ParseQuery would reject the whole query).
+		if _, query, ok := strings.Cut(candidate, "?"); ok && query != "" {
+			values = appendQuerySecrets(values, query)
+		}
+		if _, rest, ok := strings.Cut(candidate, "://"); ok {
+			authorityEnd := strings.IndexAny(rest, "/?#")
+			authority := rest
+			if authorityEnd >= 0 {
+				authority = rest[:authorityEnd]
+			}
+			if at := strings.LastIndex(authority, "@"); at >= 0 {
+				userInfo := authority[:at]
+				values = append(values, userInfo)
+				user, pass, hasPass := strings.Cut(userInfo, ":")
+				if user != "" {
+					values = append(values, user)
+					if decoded, err := url.PathUnescape(user); err == nil && decoded != user {
+						values = append(values, decoded)
+					}
+				}
+				if hasPass && pass != "" {
+					values = append(values, pass)
+					if decoded, err := url.PathUnescape(pass); err == nil && decoded != pass {
+						values = append(values, decoded)
+					}
+				}
+			}
+		}
+	}
+	for _, v := range values {
+		if v == "" || !strings.Contains(msg, v) {
+			continue
+		}
+		msg = strings.ReplaceAll(msg, v, "***")
+		changed = true
+	}
+	if !changed {
+		return err
+	}
+	return &sanitizedTargetError{msg: msg, err: err}
+}
+
 type MongoCommunityConn struct {
-	Client *mongo.Client
-	URL    string
-	ctx    context.Context
+	Client  *mongo.Client
+	URL     string
+	safeURL string
+	ctx     context.Context
 
 	modifiersOnly atomic.Bool
 }
@@ -73,8 +182,8 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode MongoDB URL: %v", err)
 	}
-	l.Logger.Debugf("encodedURL:[%v]", encodedURL)
 
+	safeTarget := safeMongoTargetFor(encodedURL, url)
 	clientOps := options.Client().ApplyURI(encodedURL)
 	clientOps.SetMonitor(monitor)
 	conn := &MongoCommunityConn{URL: url}
@@ -136,29 +245,34 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 	// connect
 	client, err := mongo.NewClient(clientOps)
 	if err != nil {
-		return nil, fmt.Errorf("new client failed: %v", err)
+		return nil, fmt.Errorf("new client failed: %w", sanitizeTargetError(err, encodedURL, url))
 	}
 	if err := client.Connect(ctx); err != nil {
 		disconnect(client)
-		return nil, fmt.Errorf("connect to %s failed: %v", BlockMongoUrlPassword(url, "***"), err)
+		return nil, fmt.Errorf("connect to %s failed: %w", safeTarget,
+			sanitizeTargetError(err, encodedURL, url))
 	}
 
 	// ping
 	if err = client.Ping(ctx, clientOps.ReadPreference); err != nil {
 		disconnect(client)
-		return nil, fmt.Errorf("ping to %v failed: %v\n"+
+		return nil, fmt.Errorf("ping to %s failed: %w\n"+
 			"If mongo server is standalone(single node) or conn address is different with mongo server address"+
 			" try a standalone mode by mongodb://ip:port/admin?directConnection=true",
-			BlockMongoUrlPassword(url, "***"), err)
+			safeTarget, sanitizeTargetError(err, encodedURL, url))
 	}
 
-	l.Logger.Infof("New session to %s successfully", BlockMongoUrlPassword(url, "***"))
-	conn.Client, conn.ctx = client, ctx
+	l.Logger.Infof("New session to %s successfully", safeTarget)
+	conn.Client, conn.ctx, conn.safeURL = client, ctx, safeTarget
 	return conn, nil
 }
 
 func (conn *MongoCommunityConn) Close() {
-	l.Logger.Infof("Close client with %s", BlockMongoUrlPassword(conn.URL, "***"))
+	target := conn.safeURL
+	if target == "" {
+		target = SafeMongoTarget(conn.URL)
+	}
+	l.Logger.Infof("Close client with %s", target)
 	disconnect(conn.Client)
 }
 

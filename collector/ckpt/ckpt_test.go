@@ -99,6 +99,21 @@ func TestMongoCheckpoint(t *testing.T) {
 
 	var nr int
 
+	// Every block uses a per-run database so a test run can never drop the
+	// production default checkpoint database ("mongoshake") on a shared server.
+	testCheckpointDb := unit_test_common.UniqueTestDB("ut_ckpt")
+	oldOptions := conf.Options
+	oldVersion := utils.FcvCheckpoint.CurrentVersion
+	t.Cleanup(func() {
+		conf.Options = oldOptions
+		utils.FcvCheckpoint.CurrentVersion = oldVersion
+		if conn, err := utils.NewMongoCommunityConn(testUrl, utils.VarMongoConnectModePrimary, true,
+			utils.ReadWriteConcernMajority, utils.ReadWriteConcernMajority, ""); err == nil {
+			_ = conn.Client.Database(testCheckpointDb).Drop(nil)
+			conn.Close()
+		}
+	})
+
 	// test GetInMemory only
 	{
 		fmt.Printf("TestMongoCheckpoint case %d.\n", nr)
@@ -107,6 +122,7 @@ func TestMongoCheckpoint(t *testing.T) {
 		conf.Options.CheckpointStorageUrl = testUrl
 		conf.Options.CheckpointStorageCollection = "ut_ckpt_table"
 		conf.Options.CheckpointStorage = utils.VarCheckpointStorageDatabase
+		conf.Options.CheckpointStorageDb = testCheckpointDb
 
 		name := "ut_tet"
 		conn, err := utils.NewMongoCommunityConn(testUrl, utils.VarMongoConnectModePrimary, true,
@@ -114,7 +130,7 @@ func TestMongoCheckpoint(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 
 		// drop test db
-		err = conn.Client.Database(utils.VarCheckpointStorageDbReplicaDefault).Drop(nil)
+		err = conn.Client.Database(testCheckpointDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
 		ckptManager := NewCheckpointManager(name, 100)
@@ -132,7 +148,7 @@ func TestMongoCheckpoint(t *testing.T) {
 		conf.Options.CheckpointStorageUrl = testUrl
 		conf.Options.CheckpointStorageCollection = "ut_ckpt_table"
 		conf.Options.CheckpointStorage = utils.VarCheckpointStorageDatabase
-		conf.Options.CheckpointStorageDb = utils.VarCheckpointStorageDbReplicaDefault
+		conf.Options.CheckpointStorageDb = testCheckpointDb
 
 		name := "ut_tet"
 		conn, err := utils.NewMongoCommunityConn(testUrl, utils.VarMongoConnectModePrimary, true,
@@ -140,7 +156,7 @@ func TestMongoCheckpoint(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 
 		// drop test db
-		err = conn.Client.Database(utils.VarCheckpointStorageDbReplicaDefault).Drop(nil)
+		err = conn.Client.Database(testCheckpointDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
 		ckptManager := NewCheckpointManager(name, 100)
@@ -179,7 +195,7 @@ func TestMongoCheckpoint(t *testing.T) {
 		conf.Options.CheckpointStorageUrl = testUrl
 		conf.Options.CheckpointStorageCollection = "ut_ckpt_table"
 		conf.Options.CheckpointStorage = utils.VarCheckpointStorageDatabase
-		conf.Options.CheckpointStorageDb = utils.VarCheckpointStorageDbReplicaDefault
+		conf.Options.CheckpointStorageDb = testCheckpointDb
 
 		name := "ut_tet"
 		conn, err := utils.NewMongoCommunityConn(testUrl, utils.VarMongoConnectModePrimary, true,
@@ -187,12 +203,12 @@ func TestMongoCheckpoint(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 
 		// drop test db
-		err = conn.Client.Database(utils.VarCheckpointStorageDbReplicaDefault).Drop(nil)
+		err = conn.Client.Database(testCheckpointDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
 		// insert remote with startTs == 300
 		remoteTime := int64(300)
-		conn.Client.Database(utils.VarCheckpointStorageDbReplicaDefault).
+		conn.Client.Database(testCheckpointDb).
 			Collection(conf.Options.CheckpointStorageCollection).
 			InsertOne(nil, bson.M{
 				"name":                             name,
@@ -219,7 +235,7 @@ func TestMongoCheckpoint(t *testing.T) {
 		conf.Options.CheckpointStorageUrl = testUrl
 		conf.Options.CheckpointStorageCollection = "ut_ckpt_table"
 		conf.Options.CheckpointStorage = utils.VarCheckpointStorageDatabase
-		conf.Options.CheckpointStorageDb = utils.VarCheckpointStorageDbReplicaDefault
+		conf.Options.CheckpointStorageDb = testCheckpointDb
 		utils.FcvCheckpoint.CurrentVersion = 1
 
 		name := "ut_tet"
@@ -228,12 +244,12 @@ func TestMongoCheckpoint(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 
 		// drop test db
-		err = conn.Client.Database(utils.VarCheckpointStorageDbReplicaDefault).Drop(nil)
+		err = conn.Client.Database(testCheckpointDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
 		// insert remote with startTs == 300
 		remoteTime := int64(300)
-		conn.Client.Database(utils.VarCheckpointStorageDbReplicaDefault).
+		conn.Client.Database(testCheckpointDb).
 			Collection(conf.Options.CheckpointStorageCollection).
 			InsertOne(nil, bson.M{
 				"name":                             name,
@@ -279,7 +295,7 @@ func TestMongoCheckpoint(t *testing.T) {
 		conf.Options.CheckpointStorageUrl = testUrl
 		conf.Options.CheckpointStorageCollection = "ut_ckpt_table"
 		conf.Options.CheckpointStorage = utils.VarCheckpointStorageDatabase
-		conf.Options.CheckpointStorageDb = utils.VarCheckpointStorageDbReplicaDefault
+		conf.Options.CheckpointStorageDb = testCheckpointDb
 		utils.FcvCheckpoint.CurrentVersion = 1
 
 		name := "ut_tet"
@@ -288,7 +304,7 @@ func TestMongoCheckpoint(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 
 		// drop test db
-		err = conn.Client.Database(utils.VarCheckpointStorageDbReplicaDefault).Drop(nil)
+		err = conn.Client.Database(testCheckpointDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
 		ckptManager := NewCheckpointManager(name, 100)

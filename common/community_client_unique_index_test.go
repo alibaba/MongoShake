@@ -13,7 +13,7 @@ import (
 	"github.com/alibaba/MongoShake/v2/unit_test_common"
 )
 
-const uniqueIndexTestDb = "unique_index_scan_test"
+var uniqueIndexTestDb = unit_test_common.UniqueTestDB("unique_index_scan")
 
 func uniqueScanTestCollection(t *testing.T, conn *MongoCommunityConn) *mongo.Collection {
 	t.Helper()
@@ -40,7 +40,7 @@ func TestListUniqueIndexNamespaces(t *testing.T) {
 	conn, err := NewMongoCommunityConn(unit_test_common.TestUrl, VarMongoConnectModePrimary, true,
 		ReadWriteConcernDefault, ReadWriteConcernDefault, "")
 	require.NoError(t, err)
-	defer conn.Close()
+	t.Cleanup(conn.Close)
 
 	coll := uniqueScanTestCollection(t, conn)
 	ctx := context.Background()
@@ -90,7 +90,7 @@ func TestHasUniqueIndexBesidesIDIgnoresDroppedCollection(t *testing.T) {
 	conn, err := NewMongoCommunityConn(unit_test_common.TestUrl, VarMongoConnectModePrimary, true,
 		ReadWriteConcernDefault, ReadWriteConcernDefault, "")
 	require.NoError(t, err)
-	defer conn.Close()
+	t.Cleanup(conn.Close)
 
 	coll := uniqueScanTestCollection(t, conn)
 	_, err = coll.InsertOne(context.Background(), bson.D{{Key: "a", Value: 1}})

@@ -220,7 +220,7 @@ func TestOplogReaderFirstReadClampsFuturePosition(t *testing.T) {
 	// this is exactly the interval the unclamped query would silently skip.
 	// Pin the probe document's namespace so foreign traffic on a shared cluster
 	// cannot satisfy the assertion in place of the probe write.
-	dbName := "ut_oplog_clamp_1049"
+	dbName := unit_test_common.UniqueTestDB("ut_oplog_clamp")
 	if _, err := or.conn.Client.Database(dbName).Collection("c").InsertOne(context.Background(), bson.M{"x": 1}); err != nil {
 		t.Fatalf("insert probe document failed: %v", err)
 	}

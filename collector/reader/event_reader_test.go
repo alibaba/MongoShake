@@ -21,12 +21,7 @@ var (
 
 const (
 	testInsertTimes = 10
-
-	// A database and collection no other package uses. The reader watches the whole
-	// cluster, so everybody else's namespaces are visible to it and the filter below
-	// has to be able to tell this test's own events apart from theirs.
-	testDB   = "ut_event_reader_db"
-	testColl = "ut_event_reader_coll"
+	testColl        = "ut_event_reader_coll"
 
 	// The reader loop only stops once it has seen every insert, so without a deadline
 	// anything that keeps those events from arriving hangs the whole package. Observed
@@ -34,6 +29,11 @@ const (
 	// go test ./... and still an order of magnitude short of the package timeout.
 	testReadDeadline = 180 * time.Second
 )
+
+// A per-run database no other test run uses. The reader watches the whole cluster,
+// so everybody else's namespaces are visible to it and the filter below has to be
+// able to tell this test's own events apart from theirs.
+var testDB = unit_test_common.UniqueTestDB("ut_event_reader")
 
 // eventReaderOwnNamespace reports whether a change stream event belongs to this test.
 // The watch is cluster-wide, so every other database on the server is visible and has to
@@ -82,6 +82,7 @@ func TestEventReader(t *testing.T) {
 		// same server, so dropping all of them deleted other packages' fixtures while
 		// they were mid-test.
 		assert.Equal(t, nil, conn.Client.Database(testDB).Drop(nil), "should be equal")
+		defer func() { _ = conn.Client.Database(testDB).Drop(nil) }()
 
 		// test one database. Inserted before the reader starts, so the stream -- which
 		// begins at the current cluster time -- never sees it.

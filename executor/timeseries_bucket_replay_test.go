@@ -56,9 +56,9 @@ import (
 func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
 	utils.InitialLogger("", "", "info", true, 1)
 
+	srcDB := unit_test_common.UniqueTestDB("ts_bsrc")
+	tgtDB := unit_test_common.UniqueTestDB("ts_btgt")
 	const (
-		srcDB   = "ts_bsrc"
-		tgtDB   = "ts_btgt"
 		tsColl  = "weather"
 		buckets = "system.buckets." + tsColl
 	)
@@ -293,9 +293,9 @@ func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
 func TestSystemViewsApplyOpsReplay(t *testing.T) {
 	utils.InitialLogger("", "", "info", true, 1)
 
+	srcDB := unit_test_common.UniqueTestDB("sv_src")
+	tgtDB := unit_test_common.UniqueTestDB("sv_tgt")
 	const (
-		srcDB   = "sv_src"
-		tgtDB   = "sv_tgt"
 		tsColl  = "weather"
 		viewsNS = "system.views"
 	)

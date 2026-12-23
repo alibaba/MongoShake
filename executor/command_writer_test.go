@@ -31,9 +31,9 @@ func cwConn(t *testing.T) *utils.MongoCommunityConn {
 
 func cwColl(t *testing.T, conn *utils.MongoCommunityConn, name string) string {
 	t.Helper()
-	db := "cmdwriter_it"
+	db := unit_test_common.UniqueTestDB("cmdwriter_it")
 	require.NoError(t, conn.Client.Database(db).Collection(name).Drop(context.Background()))
-	t.Cleanup(func() { _ = conn.Client.Database(db).Collection(name).Drop(context.Background()) })
+	t.Cleanup(func() { _ = conn.Client.Database(db).Drop(context.Background()) })
 	return db
 }
 

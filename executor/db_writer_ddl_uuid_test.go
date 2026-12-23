@@ -35,11 +35,10 @@ func TestDDLReplayResolvesTargetByNamespace(t *testing.T) {
 	require.Equal(t, nil, err, "connect test mongodb")
 	require.NotNil(t, conn)
 
-	const (
-		db   = "ddl_uuid_replay_test"
-		coll = "c"
-	)
+	db := unit_test_common.UniqueTestDB("ddl_uuid_replay")
+	const coll = "c"
 	ctx := context.Background()
+	defer conn.Client.Database(db).Drop(ctx)
 
 	// a v4 uuid that no target collection has: stands for the source collection
 	sourceUUID := &primitive.Binary{Subtype: 4, Data: []byte{

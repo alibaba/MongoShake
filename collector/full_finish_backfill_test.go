@@ -62,17 +62,20 @@ func TestBackfillMaxInt64NotPersisted(t *testing.T) {
 	_ = utils.InitialLogger("", "", "error", true, 1)
 	original := conf.Options
 	t.Cleanup(func() { conf.Options = original })
+	db := unit_test_common.UniqueTestDB("fft_backfill")
+	const ckptColl = "ckpt_fft_backfill_probe"
 	conf.Options.CheckpointStorage = utils.VarCheckpointStorageDatabase
 	conf.Options.CheckpointStorageUrl = unit_test_common.TestUrl
-	conf.Options.CheckpointStorageDb = "mongoshake"
-	conf.Options.CheckpointStorageCollection = "ckpt_fft_backfill_probe"
+	conf.Options.CheckpointStorageDb = db
+	conf.Options.CheckpointStorageCollection = ckptColl
 
 	conn, err := utils.NewMongoCommunityConn(unit_test_common.TestUrl, "primary", true,
 		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
 	require.NoError(t, err)
 	defer conn.Close()
 	ctx := context.Background()
-	require.NoError(t, conn.Client.Database("mongoshake").Collection("ckpt_fft_backfill_probe").Drop(ctx))
+	defer func() { _ = conn.Client.Database(db).Drop(ctx) }()
+	require.NoError(t, conn.Client.Database(db).Collection(ckptColl).Drop(ctx))
 
 	manager := ckpt.NewCheckpointManager("fft_backfill_probe", 1)
 	_, _, err = manager.Get()
@@ -84,7 +87,7 @@ func TestBackfillMaxInt64NotPersisted(t *testing.T) {
 
 	require.NoError(t, sync.BackfillFullFinishTs(math.MaxInt64))
 	var doc bson.M
-	err = conn.Client.Database("mongoshake").Collection("ckpt_fft_backfill_probe").
+	err = conn.Client.Database(db).Collection(ckptColl).
 		FindOne(ctx, bson.M{"name": "fft_backfill_probe"}).Decode(&doc)
 	if err != nil {
 		// nothing written at all is the expected outcome; any OTHER read
@@ -98,7 +101,7 @@ func TestBackfillMaxInt64NotPersisted(t *testing.T) {
 
 	realTs := int64(1794904896)<<32 | 7
 	require.NoError(t, sync.BackfillFullFinishTs(realTs))
-	require.NoError(t, conn.Client.Database("mongoshake").Collection("ckpt_fft_backfill_probe").
+	require.NoError(t, conn.Client.Database(db).Collection(ckptColl).
 		FindOne(ctx, bson.M{"name": "fft_backfill_probe"}).Decode(&doc))
 	assert.Equal(t, realTs, doc["full_finish_ts"], "a finite bound must be persisted")
 }
@@ -115,9 +118,17 @@ func TestBackfillRacesWithStartInitialization(t *testing.T) {
 	t.Cleanup(func() { conf.Options = original })
 	conf.Options.CheckpointStorage = utils.VarCheckpointStorageDatabase
 	conf.Options.CheckpointStorageUrl = unit_test_common.TestUrl
-	conf.Options.CheckpointStorageDb = "mongoshake"
+	db := unit_test_common.UniqueTestDB("fft_race")
+	conf.Options.CheckpointStorageDb = db
 	conf.Options.CheckpointStorageCollection = "ckpt_fft_race_probe"
 	conf.Options.FullSyncReaderOplogStoreDisk = false
+	t.Cleanup(func() {
+		if conn, err := utils.NewMongoCommunityConn(unit_test_common.TestUrl, utils.VarMongoConnectModePrimary, true,
+			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, ""); err == nil {
+			_ = conn.Client.Database(db).Drop(context.Background())
+			conn.Close()
+		}
+	})
 
 	sync := &OplogSyncer{
 		Replset:       "fft_race_probe",

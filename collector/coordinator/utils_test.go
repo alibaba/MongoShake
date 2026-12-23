@@ -26,10 +26,9 @@ var (
 	testUrlServerless = unit_test_common.TestUrlServerlessTenant
 )
 
-const (
-	testDb         = "test_db3"
-	testCollection = "test_ut"
-)
+const testCollection = "test_ut"
+
+var testDb = unit_test_common.UniqueTestDB("coord_ckpt")
 
 func TestSelectSyncMode(t *testing.T) {
 	// only test selectSyncMode

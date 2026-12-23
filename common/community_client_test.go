@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -23,28 +24,56 @@ func TestCommonFunctions(t *testing.T) {
 
 	_ = InitialLogger("", "", "debug", true, 1)
 
+	targetURL := unit_test_common.RequireTestUrl(t)
+	dbName := unit_test_common.UniqueTestDB("common_functions")
+	collName := dbName + "_col"
+	tsCollName := dbName + "_ts"
+	sentinelDB := unit_test_common.UniqueTestDB("common_functions_sentinel")
+
+	// Clean up only the databases this test created. Never enumerate and drop
+	// unrelated databases on a server the test happens to point at.
+	t.Cleanup(func() {
+		conn, err := NewMongoCommunityConn(targetURL, VarMongoConnectModePrimary, true,
+			ReadWriteConcernDefault, ReadWriteConcernDefault, "")
+		if err != nil {
+			return
+		}
+		_ = conn.Client.Database(dbName).Drop(context.Background())
+		_ = conn.Client.Database(sentinelDB).Drop(context.Background())
+		conn.Close()
+	})
+
+	// Sentinel database that must survive the whole test run: it catches a
+	// regression to the old enumerate-and-drop-everything cleanup.
+	sentinelConn, err := NewMongoCommunityConn(targetURL, VarMongoConnectModePrimary, true,
+		ReadWriteConcernDefault, ReadWriteConcernDefault, "")
+	require.NoError(t, err)
+	defer sentinelConn.Close()
+	_, err = sentinelConn.Client.Database(sentinelDB).Collection("keep").InsertOne(
+		context.Background(), bson.D{{"x", 1}})
+	require.NoError(t, err)
+
 	{
 		fmt.Printf("TestCommonFunctions case %d.\n", nr)
 		nr++
 
-		conn, err := NewMongoCommunityConn(testMongoAddress, VarMongoConnectModeSecondaryPreferred, true,
+		conn, err := NewMongoCommunityConn(targetURL, VarMongoConnectModeSecondaryPreferred, true,
 			ReadWriteConcernDefault, ReadWriteConcernDefault, "")
-		assert.Equal(t, err, nil, "")
+		require.NoError(t, err)
+		defer conn.Close()
 
 		ok, err := GetAndCompareVersion(conn, "3.4.0", "")
 		assert.Equal(t, err, nil, "")
 		assert.Equal(t, ok, true, "")
-
-		conn.Close()
 	}
 
 	{
 		fmt.Printf("TestCommonFunctions case %d.\n", nr)
 		nr++
 
-		conn, err := NewMongoCommunityConn(testMongoAddress, VarMongoConnectModeSecondaryPreferred, true,
+		conn, err := NewMongoCommunityConn(targetURL, VarMongoConnectModeSecondaryPreferred, true,
 			ReadWriteConcernDefault, ReadWriteConcernDefault, "")
-		assert.Equal(t, err, nil, "")
+		require.NoError(t, err)
 
 		ok := conn.IsGood()
 		assert.Equal(t, ok, true, "")
@@ -56,30 +85,19 @@ func TestCommonFunctions(t *testing.T) {
 		fmt.Printf("ReplicaSetName:%v\n", name)
 		assert.NotEqual(t, name, nil, "")
 
-		databases, err := conn.Client.ListDatabaseNames(nil, bson.M{})
-		assert.Equal(t, nil, err, "should be equal")
-		for _, db := range databases {
-			if db != "admin" && db != "local" && db != "config" {
-				fmt.Printf("delete database:%v\n", db)
-				err = conn.Client.Database(db).Drop(nil)
-				assert.Equal(t, nil, err, "should be equal")
-
-			}
-		}
-
-		uniqueOk := conn.HasUniqueIndex(bson.M{"type": "collection"})
+		uniqueOk := conn.HasUniqueIndex(bson.M{"name": collName})
 		assert.Equal(t, uniqueOk, false, "")
 
-		_, err = conn.Client.Database(testDb).Collection(testCollection).InsertOne(context.Background(),
+		_, err = conn.Client.Database(dbName).Collection(collName).InsertOne(context.Background(),
 			bson.D{{"x", 11}, {"y", 12}})
 		assert.Equal(t, err, nil, "")
-		_, err = conn.Client.Database(testDb).Collection(testCollection).InsertOne(context.Background(),
+		_, err = conn.Client.Database(dbName).Collection(collName).InsertOne(context.Background(),
 			bson.D{{"x", 21}, {"y", 22}})
 		assert.Equal(t, err, nil, "")
 
 		// create unique index
 		indexOptions := options.Index().SetUnique(true)
-		str, err := conn.Client.Database(testDb).Collection(testCollection).Indexes().CreateOne(
+		str, err := conn.Client.Database(dbName).Collection(collName).Indexes().CreateOne(
 			context.Background(),
 			mongo.IndexModel{
 				Keys:    bson.D{{"x", 1}},
@@ -88,47 +106,52 @@ func TestCommonFunctions(t *testing.T) {
 		assert.Equal(t, err, nil, "")
 		fmt.Printf("Create index:%v\n", str)
 
-		uniqueOk = conn.HasUniqueIndex(bson.M{"type": "collection"})
+		uniqueOk = conn.HasUniqueIndex(bson.M{"name": collName})
 		assert.Equal(t, uniqueOk, true, "")
+		conn.Close()
 	}
 
 	{
 		fmt.Printf("TestCommonFunctions case %d.\n", nr)
 		nr++
 
-		conn, err := NewMongoCommunityConn(unit_test_common.TestUrl, VarMongoConnectModeSecondaryPreferred, true,
+		conn, err := NewMongoCommunityConn(targetURL, VarMongoConnectModeSecondaryPreferred, true,
 			ReadWriteConcernDefault, ReadWriteConcernDefault, "")
-		assert.Equal(t, err, nil, "")
+		require.NoError(t, err)
 
-		err = conn.Client.Database(testDb).Drop(context.Background())
+		err = conn.Client.Database(dbName).Drop(context.Background())
 		assert.Equal(t, err, nil, "")
 
 		// create normal collection
-		_, err = conn.Client.Database(testDb).Collection(testCollection).InsertOne(context.Background(),
+		_, err = conn.Client.Database(dbName).Collection(collName).InsertOne(context.Background(),
 			bson.D{{"x", 11}, {"y", 12}})
 		assert.Equal(t, err, nil, "")
 
-		result := conn.IsTimeSeriesCollection(testDb, testCollection)
+		result := conn.IsTimeSeriesCollection(dbName, collName)
 		assert.Equal(t, result, false, "")
 
-		// create time series collection testTimeSeriesCollection
+		// create time series collection tsCollName
 		var cco options.CreateCollectionOptions
 		tso := options.TimeSeries()
 		tso.SetTimeField("ts")
 		tso.SetMetaField("meta")
 		tso.SetGranularity("seconds")
 		cco.SetTimeSeriesOptions(tso)
-		err = conn.Client.Database(testDb).CreateCollection(context.Background(), testTimeSeriesCollection, &cco)
+		err = conn.Client.Database(dbName).CreateCollection(context.Background(), tsCollName, &cco)
 		assert.Equal(t, err, nil, "")
 
-		result = conn.IsTimeSeriesCollection(testDb, testTimeSeriesCollection)
+		result = conn.IsTimeSeriesCollection(dbName, tsCollName)
 		assert.Equal(t, result, true, "")
 
-		err = conn.Client.Database(testDb).Drop(context.Background())
+		err = conn.Client.Database(dbName).Drop(context.Background())
 		assert.Equal(t, err, nil, "")
 
 		conn.Close()
 	}
+
+	names, err := sentinelConn.Client.ListDatabaseNames(context.Background(), bson.M{"name": sentinelDB})
+	require.NoError(t, err)
+	assert.Contains(t, names, sentinelDB, "test must not drop unrelated databases")
 }
 
 func TestEncodeMongoURI(t *testing.T) {

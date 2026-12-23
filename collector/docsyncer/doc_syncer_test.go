@@ -25,11 +25,11 @@ var (
 )
 
 const (
-	testDb         = "test_db"
 	testCollection = "test_coll"
 )
 
 var (
+	testDb = unit_test_common.UniqueTestDB("dsyncer_db")
 	testNs = strings.Join([]string{testDb, testCollection}, ".")
 )
 
@@ -60,6 +60,7 @@ func TestDbSync(t *testing.T) {
 	conn, err := utils.NewMongoCommunityConn(testMongoAddress, utils.VarMongoConnectModePrimary, false,
 		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
 	assert.Equal(t, nil, err, "should be equal")
+	defer conn.Client.Database(testDb).Drop(nil)
 
 	// init DocExecutor, ignore DBSyncer here
 	var meaningless int64 = 0
@@ -304,41 +305,32 @@ func TestStartDropDestCollection(t *testing.T) {
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernMajority, "")
 		assert.Equal(t, nil, err, "should be equal")
 
-		// drop old db
-		err = conn.Client.Database("test").Drop(nil)
-		assert.Equal(t, nil, err, "should be equal")
+		db := unit_test_common.UniqueTestDB("dsyncer_drop")
+		defer conn.Client.Database(db).Drop(nil)
 
-		// create test.c1
-		_, err = conn.Client.Database("test").Collection("c1").
-			InsertOne(nil, bson.D{{"c", 1}})
-		assert.Equal(t, nil, err, "should be equal")
+		// create db.c1, db.c2, db.c3
+		for _, coll := range []string{"c1", "c2", "c3"} {
+			_, err = conn.Client.Database(db).Collection(coll).
+				InsertOne(nil, bson.D{{"c", 1}})
+			assert.Equal(t, nil, err, "should be equal")
+		}
 
-		// create test.c2
-		_, err = conn.Client.Database("test").Collection("c2").
-			InsertOne(nil, bson.D{{"c", 1}})
-		assert.Equal(t, nil, err, "should be equal")
-
-		// create test2.c3
-		_, err = conn.Client.Database("test").Collection("c3").
-			InsertOne(nil, bson.D{{"c", 1}})
-		assert.Equal(t, nil, err, "should be equal")
-
-		nsSet := map[utils.NS]struct{}{}
-		nsSet[utils.NS{Database: "test", Collection: "c1"}] = struct{}{}
-		nsSet[utils.NS{Database: "test", Collection: "c4"}] = struct{}{}
-		nsSet[utils.NS{Database: "test", Collection: "c5"}] = struct{}{}
+		nsSet := map[utils.NS]struct{}{
+			{Database: db, Collection: "c1"}: {},
+			{Database: db, Collection: "c4"}: {},
+			{Database: db, Collection: "c5"}: {},
+		}
 
 		conf.Options.FullSyncCollectionDrop = true
-		nsTrans := transform.NewNamespaceTransform([]string{"test.c4:test.c3"})
+		nsTrans := transform.NewNamespaceTransform([]string{db + ".c4:" + db + ".c3"})
 
 		err = StartDropDestCollection(nsSet, conn, nsTrans)
 		assert.Equal(t, nil, err, "should be equal")
 
-		list, err := conn.Client.Database("test").ListCollectionNames(nil, bson.M{"type": "collection"})
+		list, err := conn.Client.Database(db).ListCollectionNames(nil, bson.M{"type": "collection"})
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 1, len(list), "should be equal")
 		assert.Equal(t, "c2", list[0], "should be equal")
-
 	}
 
 	// test no drop
@@ -350,37 +342,29 @@ func TestStartDropDestCollection(t *testing.T) {
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernMajority, "")
 		assert.Equal(t, nil, err, "should be equal")
 
-		// drop old db
-		err = conn.Client.Database("test").Drop(nil)
-		assert.Equal(t, nil, err, "should be equal")
+		db := unit_test_common.UniqueTestDB("dsyncer_keep")
+		defer conn.Client.Database(db).Drop(nil)
 
-		// create test.c1
-		_, err = conn.Client.Database("test").Collection("c1").
-			InsertOne(nil, bson.D{{"c", 1}})
-		assert.Equal(t, nil, err, "should be equal")
+		// create db.c1, db.c2, db.c3
+		for _, coll := range []string{"c1", "c2", "c3"} {
+			_, err = conn.Client.Database(db).Collection(coll).
+				InsertOne(nil, bson.D{{"c", 1}})
+			assert.Equal(t, nil, err, "should be equal")
+		}
 
-		// create test.c2
-		_, err = conn.Client.Database("test").Collection("c2").
-			InsertOne(nil, bson.D{{"c", 1}})
-		assert.Equal(t, nil, err, "should be equal")
-
-		// create test2.c3
-		_, err = conn.Client.Database("test").Collection("c3").
-			InsertOne(nil, bson.D{{"c", 1}})
-		assert.Equal(t, nil, err, "should be equal")
-
-		nsSet := map[utils.NS]struct{}{}
-		nsSet[utils.NS{Database: "test", Collection: "c1"}] = struct{}{}
-		nsSet[utils.NS{Database: "test", Collection: "c4"}] = struct{}{}
-		nsSet[utils.NS{Database: "test", Collection: "c5"}] = struct{}{}
+		nsSet := map[utils.NS]struct{}{
+			{Database: db, Collection: "c1"}: {},
+			{Database: db, Collection: "c4"}: {},
+			{Database: db, Collection: "c5"}: {},
+		}
 
 		conf.Options.FullSyncCollectionDrop = false
-		nsTrans := transform.NewNamespaceTransform([]string{"test.c4:test.c3"})
+		nsTrans := transform.NewNamespaceTransform([]string{db + ".c4:" + db + ".c3"})
 
 		err = StartDropDestCollection(nsSet, conn, nsTrans)
 		assert.Equal(t, nil, err, "should be equal")
 
-		list, err := conn.Client.Database("test").ListCollectionNames(nil, bson.M{"type": "collection"})
+		list, err := conn.Client.Database(db).ListCollectionNames(nil, bson.M{"type": "collection"})
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 3, len(list), "should be equal")
 		sort.Strings(list)
@@ -389,7 +373,6 @@ func TestStartDropDestCollection(t *testing.T) {
 		assert.Equal(t, "c3", list[2], "should be equal")
 	}
 }
-
 func TestStartIndexSync(t *testing.T) {
 	// test StartIndexSync
 
@@ -408,8 +391,11 @@ func TestStartIndexSync(t *testing.T) {
 			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, "")
 		assert.Equal(t, nil, err, "should be equal")
 
+		db := unit_test_common.UniqueTestDB("dsyncer_idx")
+		defer conn.Client.Database(db).Drop(nil)
+
 		// drop old db
-		err = conn.Client.Database("test_db").Drop(nil)
+		err = conn.Client.Database(db).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
 		indexInput := []bson.D{
@@ -434,12 +420,12 @@ func TestStartIndexSync(t *testing.T) {
 			},
 		}
 		indexMap := map[utils.NS][]bson.D{
-			utils.NS{"test_db", "test_coll"}: indexInput,
+			utils.NS{db, testCollection}: indexInput,
 		}
 		err = StartIndexSync(indexMap, testMongoAddress, nil, true)
 		assert.Equal(t, nil, err, "should be equal")
 
-		cursor, err := conn.Client.Database("test_db").Collection("test_coll").Indexes().List(nil)
+		cursor, err := conn.Client.Database(db).Collection(testCollection).Indexes().List(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
 		indexes := make([]bson.D, 0)
@@ -540,11 +526,12 @@ func TestCheckIndexKeyTypeConsistency(t *testing.T) {
 		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
 	assert.Equal(t, nil, err, "should be equal")
 
-	db := "test_type_check"
-	coll := "test_type_coll"
+	db := unit_test_common.UniqueTestDB("dsyncer_type_check")
+	coll := testCollection
 
 	// cleanup
-	conn.Client.Database(db).Collection(coll).Drop(nil)
+	conn.Client.Database(db).Drop(nil)
+	defer conn.Client.Database(db).Drop(nil)
 
 	type testCase struct {
 		name     string
@@ -644,8 +631,6 @@ func TestCheckIndexKeyTypeConsistency(t *testing.T) {
 		})
 	}
 
-	// cleanup
-	conn.Client.Database(db).Collection(coll).Drop(nil)
 }
 
 func TestStartIndexSyncFieldWhitelist(t *testing.T) {
@@ -656,17 +641,18 @@ func TestStartIndexSyncFieldWhitelist(t *testing.T) {
 	}
 	defer conn.Close()
 
-	const db, coll = "ff_idx_test", "c1"
+	db := unit_test_common.UniqueTestDB("ff_idx")
+	const coll = "c1"
 	ctx := context.Background()
 	c := conn.Client.Database(db).Collection(coll)
 	_ = c.Drop(ctx)
-	defer func() { _ = c.Drop(ctx) }()
+	defer func() { _ = conn.Client.Database(db).Drop(ctx) }()
 
 	origin := conf.Options
 	defer func() { conf.Options = origin }()
 	conf.Options.FullSyncReaderCollectionParallel = 2
 	conf.Options.FullSyncFieldWhitelistMap = map[string]map[string]struct{}{
-		"ff_idx_test.c1": {"a": {}},
+		db + ".c1": {"a": {}},
 	}
 
 	indexMap := map[utils.NS][]bson.D{
@@ -703,17 +689,18 @@ func TestStartIndexSyncFieldBlacklist(t *testing.T) {
 	}
 	defer conn.Close()
 
-	const db, coll = "fb_idx_test", "c1"
+	db := unit_test_common.UniqueTestDB("fb_idx")
+	const coll = "c1"
 	ctx := context.Background()
 	c := conn.Client.Database(db).Collection(coll)
 	_ = c.Drop(ctx)
-	defer func() { _ = c.Drop(ctx) }()
+	defer func() { _ = conn.Client.Database(db).Drop(ctx) }()
 
 	origin := conf.Options
 	defer func() { conf.Options = origin }()
 	conf.Options.FullSyncReaderCollectionParallel = 2
 	conf.Options.FullSyncFieldBlacklistMap = map[string]map[string]struct{}{
-		"fb_idx_test.c1": {"secret": {}, "_ftsx": {}, "lang": {}},
+		db + ".c1": {"secret": {}, "_ftsx": {}, "lang": {}},
 	}
 
 	indexMap := map[utils.NS][]bson.D{
