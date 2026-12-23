@@ -54,6 +54,7 @@ import (
 // Note that mongo:8.0 images cannot start on Docker Desktop with a Linux kernel
 // 6.19 or newer (SERVER-121912); mongo:8.2 works.
 func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
+	testMongoAddress := unit_test_common.RequireTestUrlLegacy(t)
 	utils.InitialLogger("", "", "info", true, 1)
 
 	srcDB := unit_test_common.UniqueTestDB("ts_bsrc")
@@ -291,6 +292,7 @@ func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
 // Needs a replica set, to read the op the server really wrote, and time-series
 // support (5.0+) to produce one; otherwise it skips naming the unmet precondition.
 func TestSystemViewsApplyOpsReplay(t *testing.T) {
+	testMongoAddress := unit_test_common.RequireTestUrlLegacy(t)
 	utils.InitialLogger("", "", "info", true, 1)
 
 	srcDB := unit_test_common.UniqueTestDB("sv_src")

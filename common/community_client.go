@@ -23,6 +23,11 @@ import (
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
 
+// WriteConcernWTimeoutMs bounds how long a write command sent via
+// Database.RunCommand waits for its top-level writeConcern. Zero omits the
+// wtimeout field and leaves the server default in place.
+var WriteConcernWTimeoutMs int
+
 type sanitizedTargetError struct {
 	msg string
 	err error

@@ -270,6 +270,53 @@ func RequireTestUrl90(t *testing.T) string {
 	return rawURL
 }
 
+func probeTargetMongos(rawURL string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	normalized := rawURL
+	if n, ok := normalizeProbeMongoURI(rawURL); ok {
+		normalized = n
+	}
+	client, err := mongo.Connect(ctx, options.Client().ApplyURI(normalized))
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = client.Disconnect(context.Background()) }()
+	res, err := client.Database("admin").RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).DecodeBytes()
+	if err != nil {
+		return false, err
+	}
+	if v, err := res.LookupErr("msg"); err == nil {
+		if s, ok := v.StringValueOK(); ok && s == "isdbgrid" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// RequireTestUrl90Sharding returns the 9.0 mongos target injected via
+// MONGOSHAKE_TEST_URL_90_SHARDING. It verifies the endpoint is a mongos and,
+// when getParameter is supported, that its FCV is >= 9.0.
+func RequireTestUrl90Sharding(t *testing.T) string {
+	t.Helper()
+	rawURL := strings.TrimSpace(testEnvValue(EnvTestUrl90Sharding))
+	if rawURL == "" {
+		t.Fatalf("required environment %s is not set", EnvTestUrl90Sharding)
+	}
+	isMongos, err := probeTargetMongos(rawURL)
+	if err != nil {
+		t.Fatalf("failed to probe mongos of %s target[%s]: %s",
+			EnvTestUrl90Sharding, probeTargetLabel(rawURL), probeErrorSummary(err))
+	}
+	if !isMongos {
+		t.Fatalf("%s target is not a mongos (hello msg != isdbgrid)", EnvTestUrl90Sharding)
+	}
+	if major, fcvErr := probeTargetFCVMajor(rawURL); fcvErr == nil && major < 9 {
+		t.Fatalf("%s target FCV major=%d, expected viewless-capable FCV >= 9.0", EnvTestUrl90Sharding, major)
+	}
+	return rawURL
+}
+
 // RequireTestUrlLegacy returns the configured legacy/generic target (same
 // resolution rules as LegacyTestURL) and requires target FCV < 9.0. Missing
 // configuration fails loudly; it never falls back to localhost.

@@ -18,6 +18,7 @@ const (
 	EnvTestUrl                 = "MONGOSHAKE_TEST_URL"
 	EnvTestUrlLegacy           = "MONGOSHAKE_TEST_URL_LEGACY"
 	EnvTestUrl90               = "MONGOSHAKE_TEST_URL_90"
+	EnvTestUrl90Sharding       = "MONGOSHAKE_TEST_URL_90_SHARDING"
 	EnvTestUrlConfigServer     = "MONGOSHAKE_TEST_URL_CONFIG_SERVER"
 	EnvTestUrlSharding         = "MONGOSHAKE_TEST_URL_SHARDING"
 	EnvTestUrlServerlessTenant = "MONGOSHAKE_TEST_URL_SERVERLESS"
@@ -108,6 +109,8 @@ var (
 	TestUrl = resolveLegacyTestURL()
 	// 9.0 viewless replica set URL, injected via MONGOSHAKE_TEST_URL_90.
 	TestUrl90Viewless = strings.TrimSpace(testEnvValue(EnvTestUrl90))
+	// 9.0 sharded cluster (mongos) URL, injected via MONGOSHAKE_TEST_URL_90_SHARDING.
+	TestUrl90Sharding = strings.TrimSpace(testEnvValue(EnvTestUrl90Sharding))
 
 	TestUrlConfigServer     = buildTestURL(EnvTestUrlConfigServer, "", "")
 	TestUrlServerlessTenant = buildTestURL(EnvTestUrlServerlessTenant, "", "")

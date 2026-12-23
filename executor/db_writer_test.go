@@ -23,7 +23,7 @@ import (
 )
 
 var (
-	testMongoAddress         = unit_test_common.TestUrl
+	testMongoAddress         = unit_test_common.LegacyTestURL()
 	testMongoShardingAddress = unit_test_common.TestUrlSharding
 )
 
@@ -2283,6 +2283,7 @@ func TestHasOriginalSpec(t *testing.T) {
 //   - RunCommand: commitIndexBuild with originalSpec converted to createIndexes on logical collection
 //     instead of system.buckets.xx
 func TestTimeSeriesIntegration(t *testing.T) {
+	testMongoAddress := unit_test_common.RequireTestUrlLegacy(t)
 	utils.InitialLogger("", "", "debug", true, 1)
 	conn, err := utils.NewMongoCommunityConn(testMongoAddress, "primary", true,
 		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
