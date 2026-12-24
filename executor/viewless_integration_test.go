@@ -710,6 +710,7 @@ func TestViewlessIntegrationRawUpdateOnInsertDuplicatePropagates(t *testing.T) {
 	db := unit_test_common.UniqueTestDB("vit_raw_ins_dup")
 	defer conn.Client.Database(db).Drop(ctx)
 	itCreateTS(t, conn, db, "ts")
+	start := itLatestOplogTs(t, conn)
 
 	_, err := conn.Client.Database(db).Collection("ts").InsertOne(ctx, bson.D{
 		{Key: "_id", Value: int32(1)},
@@ -720,6 +721,14 @@ func TestViewlessIntegrationRawUpdateOnInsertDuplicatePropagates(t *testing.T) {
 	mustNoErr(t, err)
 	rawDocs := itRawFindAll(t, conn, db, "ts")
 	mustNotEmpty(t, rawDocs)
+	var sourceTs primitive.Timestamp
+	for _, pl := range itFindOplogs(t, conn, db, start) {
+		if pl.Operation == "i" && pl.Namespace == db+".ts" {
+			sourceTs = pl.Timestamp
+			break
+		}
+	}
+	mustTrue(t, sourceTs.T > 0, "source insert oplog timestamp must be non-zero")
 
 	oldOptions := conf.Options
 	defer func() { conf.Options = oldOptions }()
@@ -734,6 +743,7 @@ func TestViewlessIntegrationRawUpdateOnInsertDuplicatePropagates(t *testing.T) {
 	pLog := &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
 		Operation:    "i",
 		Namespace:    db + ".ts",
+		Timestamp:    sourceTs,
 		IsTimeseries: true,
 		Object:       rawDocs[0],
 		DocumentKey:  bson.D{{Key: "missing_key", Value: "no-match"}},

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 
@@ -206,4 +207,50 @@ func TestViewlessUnitBatcherExitWindowFullSyncAlignment(t *testing.T) {
 	assert.True(t, batcher.inReplayTimeWindow(utils.TimeToTimestamp(250)),
 		"entries inside full-sync overlap window must not be dropped by exitPoint")
 	assert.False(t, batcher.inReplayTimeWindow(utils.TimeToTimestamp(301)))
+}
+
+func TestViewlessUnitApplyOpsUnpackPreservesViewlessRequirement(t *testing.T) {
+	syncer := mockSyncer()
+	filterList := filter.OplogFilterChain{new(filter.AutologousFilter)}
+	batcher := NewBatcher(syncer, filterList, viewlessNoopHandler{}, []*Worker{new(Worker)})
+	batcher.batchGroup = make([][]*oplog.GenericOplog, 1)
+
+	outer := &oplog.GenericOplog{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
+		Timestamp:    primitive.Timestamp{T: 1793302669, I: 1},
+		Operation:    "c",
+		Namespace:    "admin.$cmd",
+		IsTimeseries: true,
+		Object: bson.D{{Key: "applyOps", Value: bson.A{bson.D{
+			{Key: "op", Value: "i"},
+			{Key: "ns", Value: "db.ts"},
+			{Key: "o", Value: bson.D{{Key: "_id", Value: int32(1)}}},
+		}}}},
+	}}}
+	require.Equal(t, -1, batcher.processMergeBatch([]*oplog.GenericOplog{outer}))
+	require.Len(t, batcher.batchGroup[0], 1)
+	inner := batcher.batchGroup[0][0].Parsed
+	assert.False(t, inner.IsTimeseries, "inner op must not be blindly marked as timeseries")
+	assert.True(t, inner.RequiresViewlessTarget, "outer viewless requirement must survive unpacking")
+}
+
+func TestViewlessUnitTxnUnpackPreservesViewlessRequirement(t *testing.T) {
+	batcher := newFilteredTxnBatcher(t, "none")
+	inner := bson.D{
+		{Key: "op", Value: "i"},
+		{Key: "ns", Value: "db.ts"},
+		{Key: "o", Value: bson.D{{Key: "_id", Value: int32(1)}}},
+	}
+	partial := filteredTxnEntry(t, 30, 0, 777, bson.D{
+		{Key: "applyOps", Value: bson.A{inner}},
+		{Key: "partialTxn", Value: true},
+	})
+	partial.Parsed.IsTimeseries = true
+	require.Equal(t, -1, batcher.processMergeBatch([]*oplog.GenericOplog{partial}))
+
+	commit := filteredTxnEntry(t, 36, 30, 777, bson.D{{Key: "commitTransaction", Value: 1}})
+	require.Equal(t, 0, batcher.processMergeBatch([]*oplog.GenericOplog{commit}))
+	require.Len(t, batcher.barrierOplogs, 1)
+	got := batcher.barrierOplogs[0].Parsed
+	assert.False(t, got.IsTimeseries, "transaction-inner op must not be blindly marked as timeseries")
+	assert.True(t, got.RequiresViewlessTarget, "outer transaction viewless requirement must survive unpacking")
 }

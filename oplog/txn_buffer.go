@@ -424,6 +424,9 @@ func ExtractInnerOps(tranOp *ParsedLog) ([]ParsedLog, error) {
 		op.Timestamp = tmpTimestamp
 		op.Term = tranOp.Term
 		op.Hash = tranOp.Hash
+		if tranOp.IsTimeseries || tranOp.RequiresViewlessTarget {
+			op.RequiresViewlessTarget = true
+		}
 
 		ops[i] = *op
 	}

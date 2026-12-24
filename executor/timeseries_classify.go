@@ -87,6 +87,21 @@ func classifyTimeseriesOp(pLog *oplog.PartialLog, defaultDB, defaultColl string,
 	if pLog == nil {
 		return tsKindNormal, nil
 	}
+	// Unpacked inner ops may carry only the internal requirement flag when the
+	// source applyOps marked isTimeseries only on the outer envelope. Enforce
+	// target capability without treating mixed ordinary inner ops as timeseries.
+	if pLog.RequiresViewlessTarget && (topo.IsMongos || !topo.ViewlessMode) {
+		db, coll := splitNS(pLog.Namespace, defaultDB, defaultColl)
+		if topo.IsMongos {
+			return tsKindNormal, fatalReplayf("viewless timeseries replay is not supported on mongos target")
+		}
+		if !topo.FCVKnown && topo.FCVErr != "" {
+			return tsKindNormal, fatalReplayf("cannot determine target FCV for viewless replay %s.%s: %s",
+				db, coll, topo.FCVErr)
+		}
+		return tsKindNormal, fatalReplayf("viewless timeseries replay %s.%s requires a viewless target (FCV >= 9.0)",
+			db, coll)
+	}
 
 	if pLog.Operation == "c" {
 		t := extractDDLTarget(pLog, defaultDB, defaultColl)
@@ -97,7 +112,7 @@ func classifyTimeseriesOp(pLog *oplog.PartialLog, defaultDB, defaultColl string,
 
 		// An outer flagged applyOps still requires a viewless non-mongos target
 		// even if its transaction-inner operations omit isTimeseries.
-		if pLog.IsTimeseries && !topo.ViewlessMode {
+		if pLog.IsTimeseries && (topo.IsMongos || !topo.ViewlessMode) {
 			if topo.IsMongos {
 				return tsKindNormal, fatalReplayf("viewless timeseries replay is not supported on mongos target")
 			}
