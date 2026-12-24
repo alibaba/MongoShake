@@ -29,9 +29,23 @@ func TestShardedFullAndIncrSync(t *testing.T) {
 	tgt := dial(t, tgtURL)
 	ctx := context.Background()
 
-	// sharded full sync refuses to run while the balancer is on (exit 250)
+	// sharded full sync refuses to run while the balancer is on (exit 250).
+	// Remember whether the suite/runner stopped it before we touch it: CI's
+	// env_check deliberately leaves the balancer off for the whole run, and an
+	// unconditional balancerStart in cleanup used to undo that for every test
+	// that follows (notably TestTxnCheckpointPin).
+	var balancerSettings struct {
+		Mode    string `bson:"mode"`
+		Stopped bool   `bson:"stopped"`
+	}
+	balancerErr := mongos.Database("config").Collection("settings").
+		FindOne(ctx, bson.D{{Key: "_id", Value: "balancer"}}).Decode(&balancerSettings)
+	wasStopped := balancerErr == nil && (balancerSettings.Stopped || balancerSettings.Mode == "off")
 	require.NoError(t, mongos.Database("admin").RunCommand(ctx, bson.D{{Key: "balancerStop", Value: 1}}).Err())
 	t.Cleanup(func() {
+		if wasStopped {
+			return
+		}
 		_ = mongos.Database("admin").RunCommand(ctx, bson.D{{Key: "balancerStart", Value: 1}}).Err()
 	})
 

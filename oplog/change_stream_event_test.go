@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	nimo "github.com/gugemichael/nimo4go"
 	"github.com/mongodb/mongo-tools-common/json"
@@ -1285,11 +1287,32 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		out, err = bson.Marshal(eventReShardCollection)
 		assert.Equal(t, nil, err, "should be equal")
 		err = runByte(out)
-		assert.Equal(t, nil, err, "should be equal")
-		var document DocCollections
-		err = client.Database("config").Collection("collections").FindOne(context.Background(),
-			bson.M{"_id": testDb + ".testColl"}).Decode(&document)
-		assert.Equal(t, nil, err, "should be equal")
+		require.NoError(t, err, "reshardCollection replay")
+		// reshardCollection is asynchronous: the command can return while the
+		// coordinator is still committing, and the new shard key lands in
+		// config.collections a moment later. Reading once right after the
+		// command raced with that commit (11-30/12-02/12-09 CI failures), and
+		// the same in-flight resharding later leaked fromMigrate oplogs into
+		// the integration suite. Wait for the committed shard key instead.
+		waitForShardKey := func(want bson.D) DocCollections {
+			deadline := time.Now().Add(2 * time.Minute)
+			var last DocCollections
+			for time.Now().Before(deadline) {
+				var doc DocCollections
+				if findErr := client.Database("config").Collection("collections").
+					FindOne(context.Background(), bson.M{"_id": testDb + ".testColl"}).Decode(&doc); findErr == nil {
+					last = doc
+					if reflect.DeepEqual(doc.ShardKey, want) {
+						return doc
+					}
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			require.FailNowf(t, "shard key not committed",
+				"want %v, last config.collections.key=%v", want, last.ShardKey)
+			return last
+		}
+		document := waitForShardKey(bson.D{bson.E{Key: "_id", Value: int32(1)}})
 		assert.Equal(t, bson.D{bson.E{Key: "_id", Value: int32(1)}}, document.ShardKey, "should be equal")
 		// refineCollectionShardKey, have to create corresponding index first
 		indexModel := mongo.IndexModel{
@@ -1318,10 +1341,8 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		out, err = bson.Marshal(eventRefineShardKey)
 		assert.Equal(t, nil, err, "should be equal")
 		err = runByte(out)
-		assert.Equal(t, nil, err, "should be equal")
-		err = client.Database("config").Collection("collections").FindOne(context.Background(),
-			bson.M{"_id": testDb + ".testColl"}).Decode(&document)
-		assert.Equal(t, nil, err, "should be equal")
+		require.NoError(t, err, "refineCollectionShardKey replay")
+		document = waitForShardKey(bson.D{bson.E{Key: "_id", Value: int32(1)}, bson.E{Key: "a", Value: int32(1)}})
 		assert.Equal(t, bson.D{bson.E{Key: "_id", Value: int32(1)}, bson.E{Key: "a", Value: int32(1)}}, document.ShardKey, "should be equal")
 	}
 }

@@ -6,6 +6,7 @@ import (
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
+	"github.com/alibaba/MongoShake/v2/unit_test_common"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/x/mongo/driver/connstring"
 )
@@ -26,6 +27,11 @@ func TestStandaloneSourceRejectsMultipleSeeds(t *testing.T) {
 func TestStandaloneSourceReplicaSetTargetLive(t *testing.T) {
 	source := os.Getenv("MONGOSHAKE_TEST_STANDALONE_SOURCE")
 	target := os.Getenv("MONGOSHAKE_TEST_REPLICA_TARGET")
+	if target == "" {
+		// Reuse the 9.0 replica set as the multi-seed discovery target when the
+		// dedicated variable is not set; the local env loader supplies it.
+		target = unit_test_common.TestUrl90Viewless
+	}
 	if source == "" || target == "" {
 		t.Skip("set MONGOSHAKE_TEST_STANDALONE_SOURCE and MONGOSHAKE_TEST_REPLICA_TARGET")
 	}
