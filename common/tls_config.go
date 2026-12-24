@@ -34,6 +34,27 @@ func NewChainVerifyingTLSConfig(caFile string) (*tls.Config, error) {
 	}, nil
 }
 
+// MergeTLSConfigWithRootCA layers the chain-verifying CA configuration from
+// caFile over base. Client identity fields already present in base (for
+// example the certificate loaded from tlsCertificateKeyFile in the URI) are
+// preserved, while the configured CA stays authoritative for server
+// verification.
+func MergeTLSConfigWithRootCA(base *tls.Config, caFile string) (*tls.Config, error) {
+	chainConfig, err := NewChainVerifyingTLSConfig(caFile)
+	if err != nil {
+		return nil, err
+	}
+	if base == nil {
+		return chainConfig, nil
+	}
+
+	merged := base.Clone()
+	merged.RootCAs = chainConfig.RootCAs
+	merged.InsecureSkipVerify = chainConfig.InsecureSkipVerify
+	merged.VerifyConnection = chainConfig.VerifyConnection
+	return merged, nil
+}
+
 // verifyPeerChain checks the chain only; DNSName is deliberately left empty so
 // hostname mismatches keep working.
 func verifyPeerChain(cs tls.ConnectionState, roots *x509.CertPool) error {

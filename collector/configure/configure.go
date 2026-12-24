@@ -151,6 +151,35 @@ func (configuration *Configuration) IsShardCluster() bool {
 	return len(configuration.MongoUrls) > 1
 }
 
+// CheckpointStorageRootCAFile returns the CA bundle matching the endpoint
+// checkpoint.storage.url actually points at. A configured checkpoint CA always
+// wins. When the checkpoint URL points at a source URL (explicitly or because
+// SanitizeOptions defaulted it), the source CA applies instead.
+func (configuration *Configuration) CheckpointStorageRootCAFile() string {
+	if configuration.CheckpointStorageUrlMongoSslRootCaFile != "" {
+		return configuration.CheckpointStorageUrlMongoSslRootCaFile
+	}
+	if configuration.checkpointStorageUrlIsSource() {
+		return configuration.MongoSslRootCaFile
+	}
+	return ""
+}
+
+func (configuration *Configuration) checkpointStorageUrlIsSource() bool {
+	if configuration.CheckpointStorageUrl == "" {
+		return false
+	}
+	if configuration.MongoSUrl != "" && configuration.CheckpointStorageUrl == configuration.MongoSUrl {
+		return true
+	}
+	for _, url := range configuration.MongoUrls {
+		if configuration.CheckpointStorageUrl == url {
+			return true
+		}
+	}
+	return false
+}
+
 // IsDocumentDBTarget reports whether the destination is Amazon DocumentDB rather
 // than MongoDB. DocumentDB only emulates the MongoDB API and rejects applyOps,
 // the listCollections "type" filter and retryable writes, so the target-side

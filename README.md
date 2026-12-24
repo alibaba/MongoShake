@@ -108,7 +108,11 @@ connects to.
 
 `tunnel.mongo_ssl_root_ca_file` applies the same behaviour to the direct tunnel
 and Kafka TLS connection, and `checkpoint.storage.url.mongo_ssl_root_ca_file`
-applies it to the checkpoint store.
+applies it to the checkpoint store. If `checkpoint.storage.url` points at a
+source URL (including the default fallback when it is unset), the source CA
+option is used when the checkpoint CA option is empty. When a CA option is set,
+client certificates loaded from the URI (for example `tlsCertificateKeyFile`)
+are preserved; the configured CA remains authoritative for server verification.
 
 If a connection fails with `server certificate chain verification failed`,
 check that the bundle chains to the server certificate, that the certificate is
