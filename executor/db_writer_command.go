@@ -23,12 +23,68 @@ type CommandWriter struct {
 
 func (cw *CommandWriter) doInsert(database, collection string, metadata bson.E, oplogs []*OplogRecord,
 	dupUpdate bool) error {
+	classifyMemo := make(map[string]writerClassResult)
 
 	var inserts []interface{}
+	var normalOplogs []*OplogRecord
+	var viewlessUpserts []*OplogRecord
+	hasTimeseries := strings.HasPrefix(collection, utils.VarSystemBucketsPrefix)
 	for _, log := range oplogs {
-		newObject := log.original.partialLog.ObjectValue()
+		pLog := log.original.partialLog
+		kind, clsErr := classifyWriterOpMemo(cw.conn, pLog, database, collection, classifyMemo)
+		if clsErr != nil {
+			return clsErr
+		}
+		if kind == tsKindLegacy {
+			hasTimeseries = true
+		}
+		if kind == tsKindViewless {
+			hasTimeseries = true
+			doc, docErr := materializedLogObject(pLog)
+			if docErr != nil {
+				return docErr
+			}
+			if err := rawInsertDocs(cw.conn, database, collection, []bson.D{doc}, true, metadata); err != nil {
+				if isFatalError(err) || isWriteConcernError(err) {
+					return err
+				}
+				if _, realErr := classifyCommandWriteErrors(err); realErr != nil {
+					l.Logger.Warnf("command_writer viewless raw insert failed: %v", err)
+					return err
+				}
+				if dupUpdate {
+					viewlessUpserts = append(viewlessUpserts, log)
+					continue
+				}
+				if conf.Options.IncrSyncExecutorDupKeyStrategy == utils.VarIncrSyncExecutorDupKeyStrategySkip &&
+					allDupErrorsOnIDIndex(err) {
+					RecordDuplicatedOplog(cw.conn, collection, []*OplogRecord{log})
+					continue
+				}
+				if handleErr := handleDupKeyOnInsert(cw.conn, database, collection,
+					[]*OplogRecord{log}, err, "command_writer::viewlessInsert"); handleErr != nil {
+					return handleErr
+				}
+				continue
+			}
+			l.Logger.Debugf("command_writer:: viewless raw insert %v", pLog)
+			continue
+		}
+		newObject := pLog.ObjectValue()
 		inserts = append(inserts, newObject)
-		l.Logger.Debugf("command_writer:: insert %v", log.original.partialLog)
+		normalOplogs = append(normalOplogs, log)
+		l.Logger.Debugf("command_writer:: insert %v", pLog)
+	}
+	if len(viewlessUpserts) > 0 {
+		RecordDuplicatedOplog(cw.conn, collection, viewlessUpserts)
+		l.Logger.Infof("Duplicated document found. reinsert or update to [%s.%s]", database, collection)
+		if err := cw.doUpdateOnInsert(database, collection, metadata, viewlessUpserts,
+			conf.Options.IncrSyncExecutorUpsert); err != nil {
+			return err
+		}
+	}
+	if len(inserts) == 0 {
+		return nil
 	}
 	dbHandle := cw.conn.Client.Database(database)
 
@@ -38,7 +94,7 @@ func (cw *CommandWriter) doInsert(database, collection string, metadata bson.E, 
 		{"documents", inserts},
 		{"ordered", ExecuteOrdered},
 	}
-	if bypassDocumentValidationFor(collection) {
+	if !hasTimeseries && bypassDocumentValidationFor(collection) {
 		insertCmd = append(insertCmd, bson.E{Key: "bypassDocumentValidation", Value: true})
 	} else {
 		insertCmd = append(insertCmd, bson.E{Key: "bypassDocumentValidation", Value: false})
@@ -51,6 +107,9 @@ func (cw *CommandWriter) doInsert(database, collection string, metadata bson.E, 
 	}
 
 	l.Logger.Warnf("doInsert failed: %v", err)
+	if isFatalError(err) {
+		return err
+	}
 
 	// error can be ignored
 	if IgnoreError(err, "i", parseLastTimestamp(oplogs) <= cw.fullFinishTs) {
@@ -58,19 +117,20 @@ func (cw *CommandWriter) doInsert(database, collection string, metadata bson.E, 
 		return nil
 	}
 
-	if utils.DuplicateKey(err) {
-		// update on duplicated key occur
-		if dupUpdate {
-			RecordDuplicatedOplog(cw.conn, collection, oplogs)
-			l.Logger.Infof("Duplicated document found. reinsert or update to [%s.%s]", database, collection)
-			return cw.doUpdateOnInsert(database, collection, metadata, oplogs, conf.Options.IncrSyncExecutorUpsert)
-		}
-		if conf.Options.IncrSyncExecutorDupKeyStrategy == utils.VarIncrSyncExecutorDupKeyStrategySkip {
-			return cw.retryInsertIndividually(database, collection, metadata, oplogs)
-		}
-		return handleDupKeyOnInsert(cw.conn, database, collection, oplogs, err, "command_writer::doInsert")
+	dupIdx, realErr := classifyCommandWriteErrors(err)
+	if realErr != nil {
+		return err
 	}
-	return err
+	dupRecords := selectOplogRecords(normalOplogs, dupIdx)
+	RecordDuplicatedOplog(cw.conn, collection, dupRecords)
+	if dupUpdate {
+		l.Logger.Infof("Duplicated document found. reinsert or update to [%s.%s]", database, collection)
+		return cw.doUpdateOnInsert(database, collection, metadata, dupRecords, conf.Options.IncrSyncExecutorUpsert)
+	}
+	if conf.Options.IncrSyncExecutorDupKeyStrategy == utils.VarIncrSyncExecutorDupKeyStrategySkip {
+		return cw.retryInsertIndividually(database, collection, metadata, dupRecords)
+	}
+	return handleDupKeyOnInsert(cw.conn, database, collection, dupRecords, err, "command_writer::doInsert")
 }
 
 func (cw *CommandWriter) retryInsertIndividually(database, collection string, metadata bson.E,
@@ -117,21 +177,40 @@ func (cw *CommandWriter) runSingleInsertCmd(database, collection string, metadat
 
 func (cw *CommandWriter) doUpdateOnInsert(database, collection string, metadata bson.E, oplogs []*OplogRecord,
 	upsert bool) error {
+	classifyMemo := make(map[string]writerClassResult)
 
 	var updates []bson.D
+	var normalOplogs []*OplogRecord
+	hasTimeseries := strings.HasPrefix(collection, utils.VarSystemBucketsPrefix)
 	for _, log := range oplogs {
+		pLog := log.original.partialLog
+		kind, clsErr := classifyWriterOpMemo(cw.conn, pLog, database, collection, classifyMemo)
+		if clsErr != nil {
+			return clsErr
+		}
+		if kind == tsKindLegacy {
+			hasTimeseries = true
+		}
+		if kind == tsKindViewless {
+			hasTimeseries = true
+			if err := rawUpdateOnInsert(cw.conn, database, collection, log, upsert, cw.fullFinishTs, metadata); err != nil {
+				return err
+			}
+			continue
+		}
 		// insert must have _id
-		if id := log.original.partialLog.ObjectKey(""); id != nil {
+		if id := pLog.ObjectKey(""); id != nil {
 			updates = append(updates, bson.D{
 				{"q", bson.M{"_id": id}},
-				{"u", log.original.partialLog.ObjectValue()},
+				{"u", pLog.ObjectValue()},
 				{"upsert", upsert},
 				{"multi", false},
 			})
+			normalOplogs = append(normalOplogs, log)
 		} else {
 			l.Logger.Warnf("Insert on duplicated update _id look up failed. %v", log)
 		}
-		l.Logger.Debugf("command_writer:: updateOnInsert %v", log.original.partialLog)
+		l.Logger.Debugf("command_writer:: updateOnInsert %v", pLog)
 	}
 
 	if len(updates) == 0 {
@@ -144,7 +223,7 @@ func (cw *CommandWriter) doUpdateOnInsert(database, collection string, metadata 
 		{"updates", updates},
 		{"ordered", ExecuteOrdered},
 	}
-	if bypassDocumentValidationFor(collection) {
+	if !hasTimeseries && bypassDocumentValidationFor(collection) {
 		updateCmd = append(updateCmd, bson.E{Key: "bypassDocumentValidation", Value: true})
 	} else {
 		updateCmd = append(updateCmd, bson.E{Key: "bypassDocumentValidation", Value: false})
@@ -157,25 +236,30 @@ func (cw *CommandWriter) doUpdateOnInsert(database, collection string, metadata 
 	}
 
 	l.Logger.Warnf("doUpdateOnInsert failed: %v", err)
+	if isFatalError(err) {
+		return err
+	}
 
 	// error can be ignored
-	if IgnoreError(err, "u", parseLastTimestamp(oplogs) <= cw.fullFinishTs) {
+	if IgnoreError(err, "u", parseLastTimestamp(normalOplogs) <= cw.fullFinishTs) {
 		return nil
 	}
 
-	if utils.DuplicateKey(err) {
-		switch conf.Options.IncrSyncExecutorDupKeyStrategy {
-		case "", utils.VarIncrSyncExecutorDupKeyStrategyIgnore:
-			RecordDuplicatedOplog(cw.conn, collection, oplogs)
-			l.Logger.Infof("Duplicated document found on doUpdateOnInsert [%s] [%s], ignored", database, collection)
-			return nil
-		case utils.VarIncrSyncExecutorDupKeyStrategyDeleteAndRetry,
-			utils.VarIncrSyncExecutorDupKeyStrategySkip:
-			return cw.retryUpdateOnInsertIndividually(database, collection, metadata, oplogs, upsert)
-		}
-		l.Logger.Errorf("Duplicated document found on doUpdateOnInsert [%s] [%s]: %v", database, collection, err)
+	dupIdx, realErr := classifyCommandWriteErrors(err)
+	if realErr != nil {
 		return err
 	}
+	dupRecords := selectOplogRecords(normalOplogs, dupIdx)
+	RecordDuplicatedOplog(cw.conn, collection, dupRecords)
+	switch conf.Options.IncrSyncExecutorDupKeyStrategy {
+	case "", utils.VarIncrSyncExecutorDupKeyStrategyIgnore:
+		l.Logger.Infof("Duplicated document found on doUpdateOnInsert [%s] [%s], ignored", database, collection)
+		return nil
+	case utils.VarIncrSyncExecutorDupKeyStrategyDeleteAndRetry,
+		utils.VarIncrSyncExecutorDupKeyStrategySkip:
+		return cw.retryUpdateOnInsertIndividually(database, collection, metadata, dupRecords, upsert)
+	}
+	l.Logger.Errorf("Duplicated document found on doUpdateOnInsert [%s] [%s]: %v", database, collection, err)
 	return err
 }
 
@@ -271,30 +355,50 @@ func (cw *CommandWriter) runSingleUpdateCmd(database, collection string, metadat
 
 func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, oplogs []*OplogRecord,
 	upsert bool) error {
+	classifyMemo := make(map[string]writerClassResult)
 
 	modifiersOnly := cw.conn.RequiresUpdateModifiers()
 	var updates []bson.D
+	var normalOplogs []*OplogRecord
+	hasTimeseries := strings.HasPrefix(collection, utils.VarSystemBucketsPrefix)
 	for _, log := range oplogs {
-		newObject, transErr := updateForReplay(log.original.partialLog, cw.fullFinishTs, modifiersOnly)
+		pLog := log.original.partialLog
+		kind, clsErr := classifyWriterOpMemo(cw.conn, pLog, database, collection, classifyMemo)
+		if clsErr != nil {
+			return clsErr
+		}
+		if kind == tsKindLegacy {
+			hasTimeseries = true
+		}
+		if kind == tsKindViewless {
+			hasTimeseries = true
+			if err := replayUpdateViaApplyOps(cw.conn.Client, pLog); err != nil {
+				l.Logger.Errorf("command_writer viewless applyOps update failed: %v", err)
+				return err
+			}
+			continue
+		}
+		newObject, transErr := updateForReplay(pLog, cw.fullFinishTs, modifiersOnly)
 		if transErr != nil {
 			if strings.HasPrefix(collection, utils.VarSystemBucketsPrefix) {
 				// transErr embeds the raw column-store binary diff, so it is left out of the log.
 				l.Logger.Infof("command_writer fall back to applyOps for time-series bucket update on %s.%s", database, collection)
-				if applyErr := replayUpdateViaApplyOps(cw.conn.Client, log.original.partialLog); applyErr != nil {
+				if applyErr := replayUpdateViaApplyOps(cw.conn.Client, pLog); applyErr != nil {
 					return applyErr
 				}
 				continue
 			}
-			l.Logger.Errorf("doUpdate run failed err[%v] org_doc[%v]", transErr, log.original.partialLog)
+			l.Logger.Errorf("doUpdate run failed err[%v] org_doc[%v]", transErr, pLog)
 			return transErr
 		}
 
 		updates = append(updates, bson.D{
-			{"q", log.original.partialLog.QueryValue()},
+			{"q", pLog.QueryValue()},
 			{"u", newObject},
 			{"upsert", upsert},
 			{"multi", false}})
-		l.Logger.Debugf("command_writer:: update %v", log.original.partialLog)
+		normalOplogs = append(normalOplogs, log)
+		l.Logger.Debugf("command_writer:: update %v", pLog)
 	}
 
 	if len(updates) == 0 {
@@ -307,7 +411,7 @@ func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, 
 		{"updates", updates},
 		{"ordered", ExecuteOrdered},
 	}
-	if bypassDocumentValidationFor(collection) {
+	if !hasTimeseries && bypassDocumentValidationFor(collection) {
 		updateCmd = append(updateCmd, bson.E{Key: "bypassDocumentValidation", Value: true})
 	} else {
 		updateCmd = append(updateCmd, bson.E{Key: "bypassDocumentValidation", Value: false})
@@ -320,17 +424,21 @@ func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, 
 	}
 
 	l.Logger.Warnf("doUpdate failed: %v", err)
+	if isFatalError(err) {
+		return err
+	}
 
 	// An unordered command can report a subdiff type error alongside a
 	// duplicate key or ignorable path error. HasErrorCode matches any cause.
-	inWindow := parseLastTimestamp(oplogs) <= cw.fullFinishTs
+	inWindow := parseLastTimestamp(normalOplogs) <= cw.fullFinishTs
 	if we, ok := err.(mongo.WriteException); ok {
 		for _, failure := range we.WriteErrors {
 			allowPathError := inWindow
 			if modifiersOnly {
 				// applyOps fallbacks can change the mapping of command indices.
-				allowPathError = inWindow && len(updates) == len(oplogs) && failure.Index >= 0 && failure.Index < len(oplogs) &&
-					allowOverlapPathError(oplogs[failure.Index].original.partialLog, cw.fullFinishTs, modifiersOnly)
+				allowPathError = inWindow && len(updates) == len(normalOplogs) && failure.Index >= 0 &&
+					failure.Index < len(normalOplogs) &&
+					allowOverlapPathError(normalOplogs[failure.Index].original.partialLog, cw.fullFinishTs, modifiersOnly)
 			}
 			if !IgnoreError(failure, "u", allowPathError) && !utils.DuplicateKey(failure) {
 				return err
@@ -343,7 +451,11 @@ func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, 
 
 	// ignore dup error
 	if utils.DuplicateKey(err) {
-		RecordDuplicatedOplog(cw.conn, collection, oplogs)
+		dupIdx, realErr := classifyCommandWriteErrors(err)
+		if realErr != nil && !IgnoreError(realErr, "u", inWindow) {
+			return err
+		}
+		RecordDuplicatedOplog(cw.conn, collection, selectOplogRecords(normalOplogs, dupIdx))
 		l.Logger.Infof("Duplicated document found on doUpdateOnInsert [%s] [%s]", database, collection)
 		return nil
 	}
@@ -351,12 +463,41 @@ func (cw *CommandWriter) doUpdate(database, collection string, metadata bson.E, 
 }
 
 func (cw *CommandWriter) doDelete(database, collection string, metadata bson.E, oplogs []*OplogRecord) error {
+	classifyMemo := make(map[string]writerClassResult)
 
 	var deleted []bson.D
+	var normalOplogs []*OplogRecord
 	var err error
 	for _, log := range oplogs {
-		deleted = append(deleted, bson.D{{"q", log.original.partialLog.ObjectValue()}, {"limit", 0}})
-		l.Logger.Debugf("command_writer:: delete %v", log.original.partialLog)
+		pLog := log.original.partialLog
+		kind, clsErr := classifyWriterOpMemo(cw.conn, pLog, database, collection, classifyMemo)
+		if clsErr != nil {
+			return clsErr
+		}
+		if kind == tsKindViewless {
+			doc, docErr := materializedLogObject(pLog)
+			if docErr != nil {
+				return docErr
+			}
+			if err := rawDeleteDocs(cw.conn, database, collection, []bson.D{doc}, true, metadata); err != nil {
+				if isFatalError(err) {
+					return err
+				}
+				if IgnoreError(err, "d", utils.TimeStampToInt64(pLog.Timestamp) <= cw.fullFinishTs) {
+					continue
+				}
+				l.Logger.Errorf("command_writer viewless raw delete failed: %v", err)
+				return err
+			}
+			l.Logger.Debugf("command_writer:: viewless raw delete %v", pLog)
+			continue
+		}
+		deleted = append(deleted, bson.D{{"q", pLog.ObjectValue()}, {"limit", 0}})
+		normalOplogs = append(normalOplogs, log)
+		l.Logger.Debugf("command_writer:: delete %v", pLog)
+	}
+	if len(deleted) == 0 {
+		return nil
 	}
 
 	deleteCmd := bson.D{
@@ -373,9 +514,12 @@ func (cw *CommandWriter) doDelete(database, collection string, metadata bson.E, 
 	}
 
 	l.Logger.Warnf("doDelete failed: %v", err)
+	if isFatalError(err) {
+		return err
+	}
 
 	// error can be ignored
-	if IgnoreError(err, "d", parseLastTimestamp(oplogs) <= cw.fullFinishTs) {
+	if IgnoreError(err, "d", parseLastTimestamp(normalOplogs) <= cw.fullFinishTs) {
 		return nil
 	}
 
@@ -383,24 +527,16 @@ func (cw *CommandWriter) doDelete(database, collection string, metadata bson.E, 
 }
 
 func (cw *CommandWriter) doCommand(database string, metadata bson.E, oplogs []*OplogRecord) error {
-	var err error
 	for _, log := range oplogs {
-		operation, found := oplog.ExtraCommandName(log.original.partialLog.Object)
+		pLog := log.original.partialLog
+		operation, found := oplog.ExtraCommandName(pLog.ObjectValue())
 		if conf.Options.FilterDDLEnable || (found && oplog.IsSyncDataCommand(operation)) {
-			// execute one by one with sequence order
-			if err = RunCommand(database, operation, log.original.partialLog, cw.conn.Client); err == nil {
-				l.Logger.Infof("Execute command(op=c) oplog, operation[%s]", conf.Options.FilterDDLEnable,
-					operation)
-			} else if IgnoreError(err, "c", parseLastTimestamp(oplogs) <= cw.fullFinishTs) {
-				l.Logger.Debugf("Ignore error[%v] db[%s] oplog[%v]", err, database, log.original.partialLog)
-				return nil
-			} else {
+			if err := executeDDLLog(cw.conn, database, pLog, cw.fullFinishTs, parseLastTimestamp(oplogs), metadata); err != nil {
 				return err
 			}
-		} else {
-			// exec.batchExecutor.ReplMetric.AddFilter(1)
+			l.Logger.Infof("Execute command(op=c) oplog, operation [%s]", operation)
 		}
-		l.Logger.Debugf("command_writer:: command %v", log.original.partialLog)
+		l.Logger.Debugf("command_writer:: command %v", pLog)
 	}
 	return nil
 }

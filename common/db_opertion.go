@@ -2,6 +2,7 @@ package utils
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -308,26 +309,87 @@ func IsCollectionCappedError(err error) bool {
 	return false
 }
 
+// InspectWriteError exposes normalized write errors for callers that need to
+// judge every member (e.g. IgnoreError). Supports BulkWriteException and
+// WriteException.
+func InspectWriteError(err error) (writeErrors []mongo.WriteError, writeConcernErr error, ok bool) {
+	return extractWriteErrors(err)
+}
+
+// extractWriteErrors normalizes mongo.BulkWriteException and mongo.WriteException
+// (the latter is what Database.RunCommand returns for write commands).
+func extractWriteErrors(err error) (writeErrors []mongo.WriteError, writeConcernErr error, ok bool) {
+	var bwError mongo.BulkWriteException
+	if errors.As(err, &bwError) {
+		for _, we := range bwError.WriteErrors {
+			writeErrors = append(writeErrors, we.WriteError)
+		}
+		if bwError.WriteConcernError != nil {
+			writeConcernErr = bwError.WriteConcernError
+		}
+		return writeErrors, writeConcernErr, true
+	}
+	var writeError mongo.WriteException
+	if errors.As(err, &writeError) {
+		writeErrors = append(writeErrors, writeError.WriteErrors...)
+		if writeError.WriteConcernError != nil {
+			writeConcernErr = writeError.WriteConcernError
+		}
+		return writeErrors, writeConcernErr, true
+	}
+	return nil, nil, false
+}
+
+// FindFirstErrorIndexAndMessageN parse error to BulkWriteException/WriteException and
+// retrieve the index and the specific error message, also judge if it's DuplicateKey err
 func FindFirstErrorIndexAndMessageN(err error) (int, string, bool) {
 	if err == nil {
 		return 0, "", false
 	}
 
-	bwError, ok := err.(mongo.BulkWriteException)
-	if ok == false {
+	writeErrors, _, ok := extractWriteErrors(err)
+	if !ok {
 		// return the origin err msg
 		return 0, err.Error(), false
 	}
-	wError := bwError.WriteErrors
-	if len(wError) == 0 {
+	if len(writeErrors) == 0 {
 		return 0, "", false
 	}
+	we := writeErrors[0]
+	if we.Code == 11000 {
+		return we.Index, we.Message, true
+	}
+	return we.Index, we.Message, false
+}
 
-	if wError[0].HasErrorCode(11000) {
-		return wError[0].Index, wError[0].Message, true
+// ClassifyBulkWriteErrors walks ALL write errors of an unordered bulk/command write.
+// DuplicateKey(11000) indexes are collected; the first non-dup write error (or a
+// write-concern error when there is no write error) is returned as realErr.
+// Supports both mongo.BulkWriteException and mongo.WriteException.
+func ClassifyBulkWriteErrors(err error) (dupIndexes []int, realErr error) {
+	if err == nil {
+		return nil, nil
 	}
 
-	return wError[0].Index, wError[0].Message, false
+	writeErrors, writeConcernErr, ok := extractWriteErrors(err)
+	if !ok {
+		// not a write exception: let the caller treat it as a real error
+		return nil, err
+	}
+
+	for _, we := range writeErrors {
+		if we.Code == 11000 {
+			dupIndexes = append(dupIndexes, we.Index)
+			continue
+		}
+		if realErr == nil {
+			realErr = we
+		}
+	}
+	if realErr == nil && writeConcernErr != nil {
+		realErr = writeConcernErr
+	}
+	return dupIndexes, realErr
 }
 
 func GetListCollectionQueryCondition(conn *MongoCommunityConn) bson.M {

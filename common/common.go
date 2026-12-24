@@ -2,7 +2,9 @@ package utils
 
 import (
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/nightlyone/lockfile"
@@ -104,6 +106,146 @@ func WritePid(id string) (err error) {
 
 func DelayFor(ms int64) {
 	YieldInMs(ms)
+}
+
+// SafeMongoTarget returns a strictly validated scheme+hosts identifier with no
+// userinfo, path or query options. It never performs DNS resolution and falls
+// back to a fixed placeholder for malformed or ambiguous URLs so logs never
+// echo credential-bearing input.
+const mongoTargetPlaceholder = "<mongo-target>"
+
+func SafeMongoTarget(rawURL string) string {
+	const placeholder = mongoTargetPlaceholder
+	scheme, rest, ok := strings.Cut(rawURL, "://")
+	if !ok || (scheme != "mongodb" && scheme != "mongodb+srv") {
+		return placeholder
+	}
+	// Authority ends at the first path/query/fragment delimiter. Any '@' after
+	// that boundary is ambiguous (the driver scans the whole string for '@'),
+	// so reject the URI instead of guessing.
+	authorityEnd := strings.IndexAny(rest, "/?#")
+	authority := rest
+	tail := ""
+	if authorityEnd >= 0 {
+		authority = rest[:authorityEnd]
+		tail = rest[authorityEnd:]
+	}
+	if strings.Contains(tail, "@") || strings.Count(authority, "@") > 1 {
+		return placeholder
+	}
+	if at := strings.Index(authority, "@"); at >= 0 {
+		authority = authority[at+1:]
+	}
+	if !isStrictMongoHostList(authority, scheme == "mongodb+srv") {
+		return placeholder
+	}
+	return scheme + "://" + authority
+}
+
+// safeMongoTargetFor falls back to the encoded form only when the raw URI
+// clearly has userinfo before any path/query delimiter. EncodeMongoURI splits on
+// the last '@' across the whole URI, so a credential-like '@' inside a path or
+// query would otherwise be misread as a userinfo delimiter and leak the tail as
+// a bogus host.
+func safeMongoTargetFor(encodedURL, rawURL string) string {
+	if safe := SafeMongoTarget(rawURL); safe != mongoTargetPlaceholder {
+		return safe
+	}
+	_, rest, ok := strings.Cut(rawURL, "://")
+	if !ok {
+		return mongoTargetPlaceholder
+	}
+	at := strings.LastIndex(rest, "@")
+	if at < 0 || strings.ContainsAny(rest[:at], "/?") {
+		return mongoTargetPlaceholder
+	}
+	if safe := SafeMongoTarget(encodedURL); safe != mongoTargetPlaceholder {
+		return safe
+	}
+	return mongoTargetPlaceholder
+}
+
+// SafeMongoTargetForURL accepts a possibly unescaped legacy MongoDB URI and
+// returns only its validated host list (or a fixed placeholder).
+func SafeMongoTargetForURL(rawURL string) string {
+	if encoded, err := EncodeMongoURI(rawURL); err == nil {
+		return safeMongoTargetFor(encoded, rawURL)
+	}
+	return SafeMongoTarget(rawURL)
+}
+
+func isStrictMongoHostList(hostPart string, srv bool) bool {
+	if hostPart == "" {
+		return false
+	}
+	if srv && strings.Contains(hostPart, ",") {
+		return false
+	}
+	hosts := strings.Split(hostPart, ",")
+	for _, host := range hosts {
+		if !isStrictMongoHost(host, srv) {
+			return false
+		}
+	}
+	return true
+}
+
+func isStrictMongoHost(host string, srv bool) bool {
+	if host == "" {
+		return false
+	}
+	if strings.HasPrefix(host, "[") {
+		if srv {
+			return false
+		}
+		end := strings.Index(host, "]")
+		if end <= 1 || net.ParseIP(host[1:end]) == nil {
+			return false
+		}
+		rest := host[end+1:]
+		if rest == "" {
+			return true
+		}
+		if srv || !strings.HasPrefix(rest, ":") {
+			return false
+		}
+		return isValidMongoPort(rest[1:])
+	}
+	hostName := host
+	if idx := strings.LastIndex(host, ":"); idx >= 0 {
+		if srv {
+			return false
+		}
+		hostName = host[:idx]
+		if !isValidMongoPort(host[idx+1:]) {
+			return false
+		}
+	}
+	if hostName == "" || len(hostName) > 253 {
+		return false
+	}
+	for i := 0; i < len(hostName); i++ {
+		c := hostName[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func isValidMongoPort(port string) bool {
+	if port == "" || len(port) > 5 {
+		return false
+	}
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return false
+		}
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 1 && n <= 65535
 }
 
 // BlockMongoUrlPassword block password in two kinds of mongo_urls:

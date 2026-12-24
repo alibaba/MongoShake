@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+
+	"github.com/alibaba/MongoShake/v2/unit_test_common"
 )
 
 func testURI(t *testing.T) string {
@@ -93,11 +95,14 @@ func TestCompeteMasterAgainstRealMongo(t *testing.T) {
 	uri := testURI(t)
 	conn, err := makeSessionWithContext(context.Background(), uri)
 	require.NoError(t, err)
-	defer conn.Close()
 
-	coll := conn.Client.Database("quorum_it").Collection("election_it")
+	db := unit_test_common.UniqueTestDB("quorum_it")
+	coll := conn.Client.Database(db).Collection("election_it")
 	require.NoError(t, coll.Drop(context.Background()))
-	t.Cleanup(func() { _ = coll.Drop(context.Background()) })
+	t.Cleanup(func() {
+		_ = conn.Client.Database(db).Drop(context.Background())
+		conn.Close()
+	})
 
 	savedID := electionObjectId
 	t.Cleanup(func() { electionObjectId = savedID })

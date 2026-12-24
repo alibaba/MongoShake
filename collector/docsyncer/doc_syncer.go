@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -226,6 +227,157 @@ func StartCreateDestSpecialCollections(sources []*utils.MongoSource, nsSet map[u
 		fromConn.Close()
 	}
 	return nil
+}
+
+// TimeSeriesNamespacesInScope returns the synced source namespaces that are
+// time-series collections. A full+incremental (sync_mode=all) run cannot safely
+// replay them: full sync copies logical measurements (the target re-buckets
+// them), while incremental replay writes physical bucket documents, so an
+// insert whose source bucket overlaps the full-scan window can be counted twice
+// and never hits an _id duplicate check.
+func TimeSeriesNamespacesInScope(sources []*utils.MongoSource, nsSet map[utils.NS]struct{},
+	sslRootFile string) ([]utils.NS, error) {
+	if len(nsSet) == 0 {
+		return nil, nil
+	}
+	dbs := make(map[string]struct{})
+	for ns := range nsSet {
+		dbs[ns.Database] = struct{}{}
+	}
+	dbSpecs := make(map[string][]destCollectionSpec)
+	for _, src := range sources {
+		fromConn, err := utils.NewMongoCommunityConn(src.URL, utils.VarMongoConnectModePrimary, true,
+			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, sslRootFile)
+		if err != nil {
+			return nil, fmt.Errorf("connect to source mongodb[%s] for time-series scope check failed: %v",
+				utils.SafeMongoTargetForURL(src.URL), err)
+		}
+		for db := range dbs {
+			specs, listErr := listSpecialCollectionSpecs(fromConn, db)
+			if listErr != nil {
+				fromConn.Close()
+				return nil, fmt.Errorf("list time-series collections of source db[%v] failed: %v", db, listErr)
+			}
+			dbSpecs[db] = append(dbSpecs[db], specs...)
+		}
+		fromConn.Close()
+	}
+	return collectTimeSeriesNamespaces(dbSpecs, nsSet), nil
+}
+
+func isDsCommandNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	var se mongo.ServerError
+	if errors.As(err, &se) && se.HasErrorCode(59) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no such command") || strings.Contains(msg, "unknown command")
+}
+
+// TargetUsesViewlessTimeSeries reports whether the target's effective FCV is
+// >= 9.0 (viewless time-series mode). Targets without getParameter (old or
+// DocumentDB-compatible endpoints) keep the legacy behavior.
+func TargetUsesViewlessTimeSeries(conn *utils.MongoCommunityConn) (bool, error) {
+	if conn == nil || conn.Client == nil {
+		return false, nil
+	}
+	// Viewless time-series mode only exists on MongoDB 9.0+ (wire version 29).
+	// Handshake first so legacy targets (notably 7.0 mongos, where getParameter
+	// rejects featureCompatibilityVersion with InvalidOptions code 72) are
+	// classified as known legacy without issuing the FCV probe.
+	helloRes, err := conn.Client.Database("admin").RunCommand(nil, bson.D{{Key: "hello", Value: 1}}).DecodeBytes()
+	if err != nil && isDsCommandNotFound(err) {
+		helloRes, err = conn.Client.Database("admin").RunCommand(nil, bson.D{{Key: "isMaster", Value: 1}}).DecodeBytes()
+	}
+	if err != nil {
+		return false, fmt.Errorf("target handshake failed: %w", err)
+	}
+	isMongos := false
+	if v, err := helloRes.LookupErr("msg"); err == nil {
+		if s, ok := v.StringValueOK(); ok && s == "isdbgrid" {
+			isMongos = true
+		}
+	}
+	maxWire := 0
+	if v, err := helloRes.LookupErr("maxWireVersion"); err == nil {
+		if iv, ok := v.Int32OK(); ok {
+			maxWire = int(iv)
+		}
+	}
+	if maxWire > 0 && maxWire < 29 {
+		return false, nil
+	}
+	if isMongos {
+		// mongos does not implement getParameter(featureCompatibilityVersion).
+		// Wire version >=29 / unknown may be 9.0 viewless, so conservatively
+		// treat it as possible viewless and let the caller reject unsafe combos.
+		return true, nil
+	}
+	res, err := conn.Client.Database("admin").RunCommand(nil, bson.D{
+		{Key: "getParameter", Value: 1},
+		{Key: "featureCompatibilityVersion", Value: 1},
+	}).DecodeBytes()
+	if err != nil {
+		msg := strings.ToLower(err.Error())
+		if isDsCommandNotFound(err) || strings.Contains(msg, "no option found") {
+			// Unknown wire version and FCV unavailable: cannot prove legacy.
+			return false, fmt.Errorf("cannot determine target featureCompatibilityVersion: %w", err)
+		}
+		return false, fmt.Errorf("get target featureCompatibilityVersion failed: %w", err)
+	}
+	v, err := res.LookupErr("featureCompatibilityVersion")
+	if err != nil {
+		return false, fmt.Errorf("target featureCompatibilityVersion missing: %v", err)
+	}
+	var ver string
+	if doc, ok := v.DocumentOK(); ok {
+		verVal, err := doc.LookupErr("version")
+		if err != nil {
+			return false, fmt.Errorf("target featureCompatibilityVersion.version missing: %v", err)
+		}
+		s, ok := verVal.StringValueOK()
+		if !ok {
+			return false, fmt.Errorf("target featureCompatibilityVersion.version is not a string")
+		}
+		ver = s
+	} else if s, ok := v.StringValueOK(); ok {
+		ver = s
+	} else {
+		return false, fmt.Errorf("target featureCompatibilityVersion is neither document nor string")
+	}
+	parts := strings.Split(strings.TrimSpace(ver), ".")
+	major, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return false, fmt.Errorf("invalid target featureCompatibilityVersion %q: %v", ver, err)
+	}
+	return major >= 9, nil
+}
+
+func collectTimeSeriesNamespaces(dbSpecs map[string][]destCollectionSpec,
+	nsSet map[utils.NS]struct{}) []utils.NS {
+	seen := make(map[utils.NS]struct{})
+	var found []utils.NS
+	for db, specs := range dbSpecs {
+		for _, spec := range specs {
+			if spec.kind != kindTimeSeries {
+				continue
+			}
+			ns := utils.NS{Database: db, Collection: spec.name}
+			if _, ok := nsSet[ns]; !ok {
+				continue
+			}
+			if _, done := seen[ns]; done {
+				continue
+			}
+			seen[ns] = struct{}{}
+			found = append(found, ns)
+		}
+	}
+	sort.Slice(found, func(i, j int) bool { return found[i].Str() < found[j].Str() })
+	return found
 }
 
 func listSpecialCollectionSpecs(conn *utils.MongoCommunityConn, db string) ([]destCollectionSpec, error) {

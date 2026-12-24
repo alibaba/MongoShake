@@ -16,6 +16,7 @@ import (
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
+	"github.com/alibaba/MongoShake/v2/unit_test_common"
 )
 
 // #1047: inside the full/incr overlap window (oplog ts <= fullFinishTs) an
@@ -26,7 +27,7 @@ import (
 // Writes are measured through ns-filtered oplog counts on the test replica set
 // so concurrent traffic on other namespaces cannot pollute the deltas.
 
-const overlapColl = "overlap_window_1047"
+var overlapColl = unit_test_common.UniqueTestDB("overlap_window")
 
 // window boundary far from wall clock: only the packed comparison matters
 var overlapWindowTs = primitive.Timestamp{T: 2000000000, I: 0}
@@ -447,7 +448,11 @@ func TestBulkWriterWindowConflictDumpOnlyFailedDocs(t *testing.T) {
 
 	ctx := context.Background()
 	overlapSetup(t, conn, 9)
-	conflictColl := conn.Client.Database(utils.APPConflictDatabase).Collection(overlapColl)
+	oldConflictDB := utils.APPConflictDatabase
+	conflictDB := unit_test_common.UniqueTestDB("conflict_db")
+	utils.APPConflictDatabase = conflictDB
+	t.Cleanup(func() { utils.APPConflictDatabase = oldConflictDB })
+	conflictColl := conn.Client.Database(conflictDB).Collection(overlapColl)
 	require.NoError(t, conflictColl.Drop(ctx))
 	// leave no residue on the shared conflict database (#1050 review R6)
 	defer func() { _ = conflictColl.Drop(context.Background()) }()
@@ -673,7 +678,11 @@ func TestBulkWriterDupUpdateConflictDumpOnlyFailedDocs(t *testing.T) {
 
 	ctx := context.Background()
 	overlapSetup(t, conn, 9)
-	conflictColl := conn.Client.Database(utils.APPConflictDatabase).Collection(overlapColl)
+	oldConflictDB := utils.APPConflictDatabase
+	conflictDB := unit_test_common.UniqueTestDB("conflict_db")
+	utils.APPConflictDatabase = conflictDB
+	t.Cleanup(func() { utils.APPConflictDatabase = oldConflictDB })
+	conflictColl := conn.Client.Database(conflictDB).Collection(overlapColl)
 	require.NoError(t, conflictColl.Drop(ctx))
 	defer func() { _ = conflictColl.Drop(context.Background()) }()
 

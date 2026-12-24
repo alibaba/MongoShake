@@ -11,6 +11,7 @@ import (
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
+	"github.com/alibaba/MongoShake/v2/unit_test_common"
 )
 
 // TestTimeSeriesUnsupportedByChangeStream pins the gate behind the startup warning: a
@@ -25,7 +26,7 @@ func TestTimeSeriesUnsupportedByChangeStream(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	const db = "ts_cs_warn_test"
+	db := unit_test_common.UniqueTestDB("ts_cs_warn")
 	_ = conn.Client.Database(db).Drop(ctx)
 	// Drop on the way out too: a time-series database left half-built holds a dangling
 	// view definition, which makes the server reject listCollections for that whole
@@ -80,7 +81,7 @@ func TestWarnChangeStreamCannotSyncTimeSeriesIsLogged(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	const db = "ts_cs_warn_log_test"
+	db := unit_test_common.UniqueTestDB("ts_cs_warn_log")
 	_ = conn.Client.Database(db).Drop(ctx)
 	defer func() { _ = conn.Client.Database(db).Drop(ctx) }()
 

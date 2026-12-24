@@ -13,10 +13,9 @@ import (
 	"github.com/alibaba/MongoShake/v2/unit_test_common"
 )
 
-const (
-	cursorResumeLiveDatabase   = "cursor_resume_live"
-	cursorResumeLiveCollection = "documents"
-)
+const cursorResumeLiveCollection = "documents"
+
+var cursorResumeLiveDatabase = unit_test_common.UniqueTestDB("cursor_resume_live")
 
 func TestCursorResumeAfterKillCursors(t *testing.T) {
 	oldConnectMode := conf.Options.MongoConnectMode

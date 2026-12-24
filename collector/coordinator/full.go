@@ -17,6 +17,20 @@ import (
 	"github.com/alibaba/MongoShake/v2/sharding"
 )
 
+func validateFullSyncWithIncrTimeSeries(syncMode string, targetViewless bool, tsNamespaces []utils.NS) error {
+	if syncMode != utils.VarSyncModeAll || !targetViewless || len(tsNamespaces) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(tsNamespaces))
+	for _, ns := range tsNamespaces {
+		names = append(names, ns.Str())
+	}
+	return fmt.Errorf("sync_mode=all cannot safely sync time-series collections %v to a viewless target: "+
+		"full sync copies logical measurements while incremental replay writes physical bucket "+
+		"documents, which can duplicate measurements because target bucket _ids differ; "+
+		"use sync_mode=full or exclude time-series collections", names)
+}
+
 func fetchChunkMap(isSharding bool) (sharding.ShardingChunkMap, error) {
 	// return directly if source is replica set or fetch method is change stream
 	if !isSharding || conf.Options.IncrSyncMongoFetchMethod == utils.VarIncrSyncMongoFetchMethodChangeStream {
@@ -128,6 +142,28 @@ func (coordinator *ReplicationCoordinator) startDocumentReplication() (err error
 			return err
 		}
 		defer toConn.Close()
+	}
+
+	// Full+incremental sync of viewless time-series collections is unsafe:
+	// full sync copies logical measurements (the target re-buckets them), while
+	// incremental replay writes physical bucket documents whose source _ids do
+	// not match the target buckets. Reject this combination before touching the
+	// target.
+	if !conf.Options.FullSyncExecutorDebug && conf.Options.SyncMode == utils.VarSyncModeAll && toConn != nil {
+		tsNamespaces, err := docsyncer.TimeSeriesNamespacesInScope(
+			coordinator.RealSourceFullSync, nsSet, conf.Options.MongoSslRootCaFile)
+		if err != nil {
+			return err
+		}
+		if len(tsNamespaces) > 0 {
+			viewless, err := docsyncer.TargetUsesViewlessTimeSeries(toConn)
+			if err != nil {
+				return err
+			}
+			if err := validateFullSyncWithIncrTimeSeries(conf.Options.SyncMode, viewless, tsNamespaces); err != nil {
+				return err
+			}
+		}
 	}
 
 	// create namespace transform

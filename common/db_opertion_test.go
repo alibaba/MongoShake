@@ -19,9 +19,7 @@ var (
 	testUrlServerless = unit_test_common.TestUrlServerlessTenant
 )
 
-const (
-	testDb = "test_db"
-)
+var testDb = unit_test_common.UniqueTestDB("common_db")
 
 func TestGetAndCompareVersion(t *testing.T) {
 	var nr int
@@ -90,21 +88,28 @@ func TestGetDbNamespace(t *testing.T) {
 			ReadWriteConcernLocal, ReadWriteConcernDefault, "")
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = conn.Client.Database("db1").Drop(nil)
+		db1 := unit_test_common.UniqueTestDB("common_db1")
+		db2 := unit_test_common.UniqueTestDB("common_db2")
+		defer func() {
+			_ = conn.Client.Database(db1).Drop(nil)
+			_ = conn.Client.Database(db2).Drop(nil)
+		}()
+
+		err = conn.Client.Database(db1).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = conn.Client.Database("db2").Drop(nil)
+		err = conn.Client.Database(db2).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
-		conn.Client.Database("db1").Collection("c1").InsertOne(nil, bson.M{"x": 1})
-		conn.Client.Database("db1").Collection("c2").InsertOne(nil, bson.M{"x": 1})
-		conn.Client.Database("db1").Collection("c3").InsertOne(nil, bson.M{"x": 1})
-		conn.Client.Database("db2").Collection("c1").InsertOne(nil, bson.M{"x": 1})
-		conn.Client.Database("db2").Collection("c4").InsertOne(nil, bson.M{"x": 1})
+		conn.Client.Database(db1).Collection("c1").InsertOne(nil, bson.M{"x": 1})
+		conn.Client.Database(db1).Collection("c2").InsertOne(nil, bson.M{"x": 1})
+		conn.Client.Database(db1).Collection("c3").InsertOne(nil, bson.M{"x": 1})
+		conn.Client.Database(db2).Collection("c1").InsertOne(nil, bson.M{"x": 1})
+		conn.Client.Database(db2).Collection("c4").InsertOne(nil, bson.M{"x": 1})
 
 		filterFunc := func(name string) bool {
 			list := strings.Split(name, ".")
-			if len(list) > 0 && (list[0] == "db1" || list[0] == "db2") {
+			if len(list) > 0 && (list[0] == db1 || list[0] == db2) {
 				return false
 			}
 			return true
@@ -114,8 +119,8 @@ func TestGetDbNamespace(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 5, len(nsList), "should be equal")
 		assert.Equal(t, 2, len(nsMap), "should be equal")
-		assert.Equal(t, 3, len(nsMap["db1"]), "should be equal")
-		assert.Equal(t, 2, len(nsMap["db2"]), "should be equal")
+		assert.Equal(t, 3, len(nsMap[db1]), "should be equal")
+		assert.Equal(t, 2, len(nsMap[db2]), "should be equal")
 	}
 
 	{
@@ -209,7 +214,7 @@ func TestListTimeSeriesNamespaces(t *testing.T) {
 	defer conn.Close()
 	ctx := context.Background()
 
-	const db = "ts_scan_test"
+	db := unit_test_common.UniqueTestDB("ts_scan")
 	_ = conn.Client.Database(db).Drop(ctx)
 	// A time-series database left behind holds a dangling view definition, which makes
 	// the server reject listCollections for that whole database and so breaks unrelated

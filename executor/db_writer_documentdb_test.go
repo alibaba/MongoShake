@@ -94,7 +94,7 @@ func TestDocumentDBDDLReplayTakesEffect(t *testing.T) {
 	require.NotNil(t, conn)
 	defer conn.Close()
 
-	const db = "docdb_ddl_replay_test"
+	db := unit_test_common.UniqueTestDB("docdb_ddl_replay")
 	ctx := context.Background()
 	require.NoError(t, conn.Client.Database(db).Drop(ctx))
 	defer conn.Client.Database(db).Drop(ctx)

@@ -12,6 +12,7 @@ import (
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
+	"github.com/alibaba/MongoShake/v2/unit_test_common"
 )
 
 // TestTimeSeriesBucketInsertIgnoresBypassDocumentValidation covers
@@ -46,8 +47,8 @@ func TestTimeSeriesBucketInsertIgnoresBypassDocumentValidation(t *testing.T) {
 	defer conn.Close()
 	ctx := context.Background()
 
+	srcDb := unit_test_common.UniqueTestDB("ts_bypass_src")
 	const (
-		srcDb        = "ts_bypass_src"
 		coll         = "gps"
 		bucketColl   = "system.buckets." + coll
 		measurements = 5
@@ -115,7 +116,7 @@ func TestTimeSeriesBucketInsertIgnoresBypassDocumentValidation(t *testing.T) {
 	}
 
 	for i, w := range writers {
-		tgtDb := fmt.Sprintf("ts_bypass_tgt_%d", i)
+		tgtDb := unit_test_common.UniqueTestDB(fmt.Sprintf("ts_bypass_tgt_%d", i))
 		// A freshly created target collection has an empty system.buckets.gps, so the
 		// captured bucket's _id cannot collide and the insert stays a plain insert.
 		createTsCollection(tgtDb)

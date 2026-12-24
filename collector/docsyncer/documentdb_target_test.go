@@ -45,7 +45,7 @@ func TestDestListCollectionFilter(t *testing.T) {
 
 	// Both filters must be accepted by a real server, and the unfiltered one must
 	// still surface the collection the warning is about.
-	const db = "docdb_list_filter_test"
+	db := unit_test_common.UniqueTestDB("docdb_list_filter")
 	require.NoError(t, conn.Client.Database(db).Drop(context.Background()))
 	_, err = conn.Client.Database(db).Collection("c").InsertOne(context.Background(), bson.M{"a": 1})
 	require.NoError(t, err)

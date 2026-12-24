@@ -24,6 +24,8 @@ import (
 var (
 	testUrl                  = unit_test_common.TestUrl
 	testMongoShardingAddress = unit_test_common.TestUrlSharding
+	testDb                   = unit_test_common.UniqueTestDB("oplog_cs_db")
+	testDb2                  = unit_test_common.UniqueTestDB("oplog_cs_db2")
 )
 
 const (
@@ -428,6 +430,20 @@ func getAllDoc(db, coll string) map[string]bson.M {
 
 func TestConvertEvent2Oplog(t *testing.T) {
 	// test TestConvertEvent2Oplog
+	defer func() {
+		ctx := context.Background()
+		for _, url := range []string{testUrl, testMongoShardingAddress} {
+			if strings.TrimSpace(url) == "" {
+				continue
+			}
+			if c, err := newMongoClient(url); err == nil {
+				_ = c.Database(testDb).Drop(ctx)
+				_ = c.Database(testDb2).Drop(ctx)
+				_ = c.Disconnect(ctx)
+			}
+		}
+	}()
+
 	var nr int
 
 	// test insert only
@@ -439,7 +455,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		client, err = newMongoClient(testUrl)
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = client.Database("testDb").Drop(context.Background())
+		err = client.Database(testDb).Drop(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		eventInsert1 := Event{
@@ -455,7 +471,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -465,7 +481,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		all := getAllDoc("testDb", "testColl")
+		all := getAllDoc(testDb, "testColl")
 		assert.Equal(t, 1, len(all), "should be equal")
 		assert.Equal(t, "1", all["1"]["a"], "should be equal")
 	}
@@ -479,7 +495,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		client, err = newMongoClient(testUrl)
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = client.Database("testDb").Drop(context.Background())
+		err = client.Database(testDb).Drop(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		// insert a:1
@@ -496,7 +512,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -520,7 +536,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -547,7 +563,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -557,7 +573,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		all := getAllDoc("testDb", "testColl")
+		all := getAllDoc(testDb, "testColl")
 		assert.Equal(t, 2, len(all), "should be equal")
 		assert.Equal(t, "1", all["1"]["a"], "should be equal")
 		assert.Equal(t, "20", all["2"]["a"], "should be equal")
@@ -572,7 +588,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		client, err = newMongoClient(testUrl)
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = client.Database("testDb").Drop(context.Background())
+		err = client.Database(testDb).Drop(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		eventInsert := Event{
@@ -582,7 +598,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				bson.E{Key: "a", Value: "1"},
 				bson.E{Key: "extra", Value: "keepme"},
 			},
-			Ns: bson.M{"db": "testDb", "coll": "testColl"},
+			Ns: bson.M{"db": testDb, "coll": "testColl"},
 		}
 		out, err := bson.Marshal(eventInsert)
 		assert.Equal(t, nil, err, "should be equal")
@@ -596,14 +612,14 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				bson.E{Key: "_id", Value: "3"},
 				bson.E{Key: "a", Value: "2"},
 			},
-			Ns: bson.M{"db": "testDb", "coll": "testColl"},
+			Ns: bson.M{"db": testDb, "coll": "testColl"},
 		}
 		out, err = bson.Marshal(eventReplace)
 		assert.Equal(t, nil, err, "should be equal")
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		all := getAllDoc("testDb", "testColl")
+		all := getAllDoc(testDb, "testColl")
 		assert.Equal(t, 1, len(all), "should be equal")
 		assert.Equal(t, "2", all["3"]["a"], "should be equal")
 		_, hasExtra := all["3"]["extra"]
@@ -619,7 +635,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		client, err = newMongoClient(testUrl)
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = client.Database("testDb").Drop(context.Background())
+		err = client.Database(testDb).Drop(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		// insert a:1
@@ -636,7 +652,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -660,7 +676,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -684,7 +700,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				"removedFields": []string{"a"},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -694,7 +710,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		all := getAllDoc("testDb", "testColl")
+		all := getAllDoc(testDb, "testColl")
 		assert.Equal(t, 2, len(all), "should be equal")
 		assert.Equal(t, "1", all["1"]["a"], "should be equal")
 		assert.Equal(t, nil, all["2"]["a"], "should be equal")
@@ -708,7 +724,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				{"_id", "1"},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -718,7 +734,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		all = getAllDoc("testDb", "testColl")
+		all = getAllDoc(testDb, "testColl")
 		assert.Equal(t, 1, len(all), "should be equal")
 		assert.Equal(t, bson.M(nil), all["1"], "should be equal")
 		assert.Equal(t, nil, all["2"]["a"], "should be equal")
@@ -735,7 +751,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		client, err = newMongoClient(testUrl)
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = client.Database("testDb").Drop(context.Background())
+		err = client.Database(testDb).Drop(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		// insert a:1
@@ -752,7 +768,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -762,7 +778,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		all := getAllDoc("testDb", "testColl")
+		all := getAllDoc(testDb, "testColl")
 		assert.Equal(t, 1, len(all), "should be equal")
 		assert.Equal(t, "1", all["1"]["a"], "should be equal")
 
@@ -770,7 +786,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		eventDropCollection1 := Event{
 			OperationType: "drop",
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -779,7 +795,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
-		list, err := client.Database("testDb").ListCollectionNames(context.Background(), bson.M{"type": "collection"})
+		list, err := client.Database(testDb).ListCollectionNames(context.Background(), bson.M{"type": "collection"})
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 0, len(list), "should be equal")
 	}
@@ -793,8 +809,8 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		client, err = newMongoClient(testUrl)
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = client.Database("testDb").Drop(context.Background())
-		_ = client.Database("testDb2").Drop(context.Background())
+		err = client.Database(testDb).Drop(context.Background())
+		_ = client.Database(testDb2).Drop(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		// insert a:1
@@ -811,7 +827,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -821,7 +837,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		all := getAllDoc("testDb", "testColl")
+		all := getAllDoc(testDb, "testColl")
 		assert.Equal(t, 1, len(all), "should be equal")
 		assert.Equal(t, "1", all["1"]["a"], "should be equal")
 
@@ -829,11 +845,11 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		eventRename1 := Event{
 			OperationType: "rename",
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 			To: bson.M{
-				"db":   "testDb2",
+				"db":   testDb2,
 				"coll": "testColl2",
 			},
 		}
@@ -843,11 +859,11 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		list, err := client.Database("testDb").ListCollectionNames(context.Background(), bson.M{"type": "collection"})
+		list, err := client.Database(testDb).ListCollectionNames(context.Background(), bson.M{"type": "collection"})
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 0, len(list), "should be equal")
 
-		all = getAllDoc("testDb2", "testColl2")
+		all = getAllDoc(testDb2, "testColl2")
 		assert.Equal(t, 1, len(all), "should be equal")
 		assert.Equal(t, "1", all["1"]["a"], "should be equal")
 	}
@@ -861,7 +877,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		client, err = newMongoClient(testUrl)
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = client.Database("testDb").Drop(context.Background())
+		err = client.Database(testDb).Drop(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		// insert a:1
@@ -878,7 +894,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -888,7 +904,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		all := getAllDoc("testDb", "testColl")
+		all := getAllDoc(testDb, "testColl")
 		assert.Equal(t, 1, len(all), "should be equal")
 		assert.Equal(t, "1", all["1"]["a"], "should be equal")
 
@@ -896,7 +912,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		eventRename1 := Event{
 			OperationType: "dropDatabase",
 			Ns: bson.M{
-				"db": "testDb",
+				"db": testDb,
 			},
 		}
 		out, err = bson.Marshal(eventRename1)
@@ -905,7 +921,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		list, err := client.Database("testDb").ListCollectionNames(context.Background(), bson.M{"type": "collection"})
+		list, err := client.Database(testDb).ListCollectionNames(context.Background(), bson.M{"type": "collection"})
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 0, len(list), "should be equal")
 	}
@@ -917,13 +933,13 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		var err error
 		client, err = newMongoClient(testUrl)
 		assert.Equal(t, nil, err, "should be equal")
-		err = client.Database("testDb").Drop(context.Background())
+		err = client.Database(testDb).Drop(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 		// create collection
 		eventCreateCollection := Event{
 			OperationType: "create",
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 			OperationDescription: bson.D{
@@ -949,7 +965,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		eventCreateIndexes := Event{
 			OperationType: "createIndexes",
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 			OperationDescription: bson.D{
@@ -988,7 +1004,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -996,11 +1012,11 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
-		all := getAllDoc("testDb", "testColl")
+		all := getAllDoc(testDb, "testColl")
 		assert.Equal(t, 1, len(all), "should be equal")
 		assert.Equal(t, "1", all["1"]["a"], "should be equal")
 		var result ListIndexesResult
-		err = client.Database("testDb").RunCommand(context.Background(),
+		err = client.Database(testDb).RunCommand(context.Background(),
 			bson.D{bson.E{Key: "listIndexes", Value: "testColl"}}).Decode(&result)
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 3, len(result.Cursor.FirstBatch), "should be equal")
@@ -1011,7 +1027,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		eventModifyUnique := Event{
 			OperationType: "modify",
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 			OperationDescription: bson.D{
@@ -1028,7 +1044,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
-		err = client.Database("testDb").RunCommand(context.Background(),
+		err = client.Database(testDb).RunCommand(context.Background(),
 			bson.D{bson.E{Key: "listIndexes", Value: "testColl"}}).Decode(&result)
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 3, len(result.Cursor.FirstBatch), "should be equal")
@@ -1040,7 +1056,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		eventModifyHidden := Event{
 			OperationType: "modify",
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 			OperationDescription: bson.D{
@@ -1057,7 +1073,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
-		err = client.Database("testDb").RunCommand(context.Background(),
+		err = client.Database(testDb).RunCommand(context.Background(),
 			bson.D{bson.E{Key: "listIndexes", Value: "testColl"}}).Decode(&result)
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 3, len(result.Cursor.FirstBatch), "should be equal")
@@ -1070,7 +1086,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		eventDropIndexes := Event{
 			OperationType: "dropIndexes",
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 			OperationDescription: bson.D{
@@ -1090,7 +1106,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
-		err = client.Database("testDb").RunCommand(context.Background(),
+		err = client.Database(testDb).RunCommand(context.Background(),
 			bson.D{bson.E{Key: "listIndexes", Value: "testColl"}}).Decode(&result)
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 2, len(result.Cursor.FirstBatch), "should be equal")
@@ -1108,7 +1124,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		client, err = newMongoClient(testUrl)
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = client.Database("testDb").Drop(context.Background())
+		err = client.Database(testDb).Drop(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		// insert a:1
@@ -1125,7 +1141,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 			TxnNumber: &txnN[1],
@@ -1140,7 +1156,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		all := getAllDoc("testDb", "testColl")
+		all := getAllDoc(testDb, "testColl")
 		assert.Equal(t, 1, len(all), "should be equal")
 		assert.Equal(t, "1", all["1"]["a"], "should be equal")
 
@@ -1148,7 +1164,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		eventRename1 := Event{
 			OperationType: "dropDatabase",
 			Ns: bson.M{
-				"db": "testDb",
+				"db": testDb,
 			},
 			TxnNumber: &txnN[2],
 			LSID: marshalData(bson.M{
@@ -1162,7 +1178,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 
-		list, err := client.Database("testDb").ListCollectionNames(context.Background(), bson.M{"type": "collection"})
+		list, err := client.Database(testDb).ListCollectionNames(context.Background(), bson.M{"type": "collection"})
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, 0, len(list), "should be equal")
 	}
@@ -1185,7 +1201,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 				"removedFields": []string{"a"},
 			},
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 		}
@@ -1206,13 +1222,13 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		_ = client.Disconnect(context.Background())
 		client, err = newMongoClient(testMongoShardingAddress)
 		assert.Equal(t, nil, err, "should be equal")
-		err = client.Database("testDb").Drop(context.Background())
+		err = client.Database(testDb).Drop(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 		// shardCollection
 		eventShardCollection := Event{
 			OperationType: "shardCollection",
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 			OperationDescription: bson.D{
@@ -1226,7 +1242,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
-		collNames, err := client.Database("testDb").ListCollectionNames(context.Background(),
+		collNames, err := client.Database(testDb).ListCollectionNames(context.Background(),
 			bson.M{"type": "collection"})
 		assert.Equal(t, nil, err, "should be equal")
 		// Count only user collections. On a shared cluster testDb can also hold
@@ -1244,12 +1260,12 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		require.Equal(t, 1, len(userColls), "expected only testColl, got %v", collNames)
 		assert.Equal(t, "testColl", userColls[0], "should be equal")
 		count, err := client.Database("config").Collection("collections").CountDocuments(context.Background(),
-			bson.M{"_id": "testDb.testColl"})
+			bson.M{"_id": testDb + ".testColl"})
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, int64(1), count, "should be equal")
 		// insert some data
 		for i := 0; i < 1000; i++ {
-			_, err = client.Database("testDb").Collection("testColl").InsertOne(context.Background(),
+			_, err = client.Database(testDb).Collection("testColl").InsertOne(context.Background(),
 				bson.M{"_id": i, "a": i, "msg": "hello world test data"})
 			assert.Equal(t, nil, err, "should be equal")
 		}
@@ -1257,7 +1273,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		eventReShardCollection := Event{
 			OperationType: "reshardCollection",
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 			OperationDescription: bson.D{
@@ -1272,7 +1288,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 		var document DocCollections
 		err = client.Database("config").Collection("collections").FindOne(context.Background(),
-			bson.M{"_id": "testDb.testColl"}).Decode(&document)
+			bson.M{"_id": testDb + ".testColl"}).Decode(&document)
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, bson.D{bson.E{Key: "_id", Value: int32(1)}}, document.ShardKey, "should be equal")
 		// refineCollectionShardKey, have to create corresponding index first
@@ -1283,12 +1299,12 @@ func TestConvertEvent2Oplog(t *testing.T) {
 			},
 			Options: options.Index().SetUnique(false).SetName("_id_1_a_1"),
 		}
-		_, err = client.Database("testDb").Collection("testColl").
+		_, err = client.Database(testDb).Collection("testColl").
 			Indexes().CreateOne(context.Background(), indexModel)
 		eventRefineShardKey := Event{
 			OperationType: "refineCollectionShardKey",
 			Ns: bson.M{
-				"db":   "testDb",
+				"db":   testDb,
 				"coll": "testColl",
 			},
 			OperationDescription: bson.D{
@@ -1304,7 +1320,7 @@ func TestConvertEvent2Oplog(t *testing.T) {
 		err = runByte(out)
 		assert.Equal(t, nil, err, "should be equal")
 		err = client.Database("config").Collection("collections").FindOne(context.Background(),
-			bson.M{"_id": "testDb.testColl"}).Decode(&document)
+			bson.M{"_id": testDb + ".testColl"}).Decode(&document)
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, bson.D{bson.E{Key: "_id", Value: int32(1)}, bson.E{Key: "a", Value: int32(1)}}, document.ShardKey, "should be equal")
 	}

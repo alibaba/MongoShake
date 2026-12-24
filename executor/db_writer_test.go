@@ -23,13 +23,16 @@ import (
 )
 
 var (
-	testMongoAddress         = unit_test_common.TestUrl
+	testMongoAddress         = unit_test_common.LegacyTestURL()
 	testMongoShardingAddress = unit_test_common.TestUrlSharding
 )
 
-const (
-	testDb         = "writer_test"
-	testCollection = "a"
+const testCollection = "a"
+
+var (
+	testDb   = unit_test_common.UniqueTestDB("writer_test")
+	zzTestDb = unit_test_common.UniqueTestDB("writer_zz")
+	hhTestDb = unit_test_common.UniqueTestDB("writer_hh")
 )
 
 func mockDeleteOplogRecord(oId interface{}) *OplogRecord {
@@ -1536,10 +1539,10 @@ func TestRunCommand(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 
 		// drop database
-		err = conn.Client.Database("zz").Drop(nil)
+		err = conn.Client.Database(zzTestDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
-		_, err = conn.Client.Database("zz").Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
+		_, err = conn.Client.Database(zzTestDb).Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
 		assert.Equal(t, nil, err, "should be equal")
 
 		log := &oplog.PartialLog{
@@ -1551,7 +1554,7 @@ func TestRunCommand(t *testing.T) {
 						Key: "applyOps",
 						Value: []bson.M{
 							{
-								"ns": "zz.y",
+								"ns": zzTestDb + ".y",
 								"op": "i",
 								"ui": "xxxx",
 								"o": bson.M{
@@ -1560,7 +1563,7 @@ func TestRunCommand(t *testing.T) {
 								},
 							},
 							{
-								"ns": "zz.y",
+								"ns": zzTestDb + ".y",
 								"op": "i",
 								"ui": "xxxx2",
 								"o": bson.D{
@@ -1583,7 +1586,7 @@ func TestRunCommand(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 
 		opts := options.Find().SetSort(bson.D{{"_id", 1}})
-		result, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, "zz", "y", opts)
+		result, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, zzTestDb, "y", opts)
 		assert.Equal(t, nil, err, "should be equal")
 		fmt.Printf("result:%v\n", result)
 		assert.Equal(t, "567", result[0]["_id"].(string), "should be equal")
@@ -1602,10 +1605,10 @@ func TestRunCommand(t *testing.T) {
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = conn.Client.Database("zz").Drop(nil)
+		err = conn.Client.Database(zzTestDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
-		_, err = conn.Client.Database("zz").Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
+		_, err = conn.Client.Database(zzTestDb).Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
 		assert.Equal(t, nil, err, "should be equal")
 
 		log := &oplog.PartialLog{
@@ -1617,7 +1620,7 @@ func TestRunCommand(t *testing.T) {
 						Key: "applyOps",
 						Value: []bson.D{
 							{
-								{Key: "ns", Value: "zz.y"},
+								{Key: "ns", Value: zzTestDb + ".y"},
 								{Key: "op", Value: "i"},
 								{Key: "ui", Value: "xxxx"},
 								{Key: "o", Value: bson.D{
@@ -1634,7 +1637,7 @@ func TestRunCommand(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 
 		opts := options.Find().SetSort(bson.D{{"_id", 1}})
-		result, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, "zz", "y", opts)
+		result, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, zzTestDb, "y", opts)
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, "bson-d-1", result[0]["_id"].(string), "should be equal")
 		assert.Equal(t, "world", result[0]["hello"].(string), "should be equal")
@@ -1649,10 +1652,10 @@ func TestRunCommand(t *testing.T) {
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
 		assert.Equal(t, nil, err, "should be equal")
 
-		err = conn.Client.Database("zz").Drop(nil)
+		err = conn.Client.Database(zzTestDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
-		_, err = conn.Client.Database("zz").Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
+		_, err = conn.Client.Database(zzTestDb).Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
 		assert.Equal(t, nil, err, "should be equal")
 
 		log := &oplog.PartialLog{
@@ -1664,7 +1667,7 @@ func TestRunCommand(t *testing.T) {
 						Key: "applyOps",
 						Value: bson.A{
 							bson.D{
-								{Key: "ns", Value: "zz.y"},
+								{Key: "ns", Value: zzTestDb + ".y"},
 								{Key: "op", Value: "i"},
 								{Key: "ui", Value: "xxxx"},
 								{Key: "o", Value: bson.D{
@@ -1681,7 +1684,7 @@ func TestRunCommand(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 
 		opts := options.Find().SetSort(bson.D{{"_id", 1}})
-		result, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, "zz", "y", opts)
+		result, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, zzTestDb, "y", opts)
 		assert.Equal(t, nil, err, "should be equal")
 		assert.Equal(t, "bson-a-1", result[0]["_id"].(string), "should be equal")
 		assert.Equal(t, "world-a", result[0]["hello"].(string), "should be equal")
@@ -1720,9 +1723,9 @@ func TestRunCommand(t *testing.T) {
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
 		assert.Equal(t, nil, err, "should be equal")
 		// drop database
-		err = conn.Client.Database("zz").Drop(nil)
+		err = conn.Client.Database(zzTestDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
-		_, err = conn.Client.Database("zz").Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
+		_, err = conn.Client.Database(zzTestDb).Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
 		assert.Equal(t, nil, err, "should be equal")
 		log := &oplog.PartialLog{
 			ParsedLog: oplog.ParsedLog{
@@ -1734,7 +1737,7 @@ func TestRunCommand(t *testing.T) {
 						Key: "applyOps",
 						Value: []bson.M{
 							{
-								"ns": "zz.y",
+								"ns": zzTestDb + ".y",
 								"op": "i",
 								"ui": primitive.Binary{
 									Subtype: 4,
@@ -1743,7 +1746,7 @@ func TestRunCommand(t *testing.T) {
 								"o": bson.M{"_id": int64(4), "x": json.NumberLong(-20), "y": json.NumberLong(5)},
 							},
 							{
-								"ns": "zz.y",
+								"ns": zzTestDb + ".y",
 								"op": "i",
 								"ui": primitive.Binary{
 									Subtype: 4,
@@ -1768,7 +1771,7 @@ func TestRunCommand(t *testing.T) {
 		err = RunCommand(testDb, "applyOps", log, conn.Client)
 		assert.Equal(t, nil, err, "should be equal")
 		opts := options.Find().SetSort(bson.D{{"_id", 1}})
-		result, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, "zz", "y", opts)
+		result, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, zzTestDb, "y", opts)
 		assert.Equal(t, nil, err, "should be equal")
 		fmt.Printf("result:%v\n", result)
 		assert.Equal(t, int64(4), result[0]["_id"].(int64), "should be equal")
@@ -1789,7 +1792,7 @@ func TestRunCommand(t *testing.T) {
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
 		assert.Equal(t, nil, err, "should be equal")
 
-		_, err = conn.Client.Database("zz").Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
+		_, err = conn.Client.Database(zzTestDb).Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
 		assert.Equal(t, nil, err, "should be equal")
 
 		log := &oplog.PartialLog{
@@ -1801,7 +1804,7 @@ func TestRunCommand(t *testing.T) {
 						Key: "applyOps",
 						Value: []bson.M{
 							{
-								"ns": "zz.$cmd",
+								"ns": zzTestDb + ".$cmd",
 								"op": "c",
 								"ui": "xxxx",
 								"o": bson.M{
@@ -1821,7 +1824,7 @@ func TestRunCommand(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 		exist := false
 		for _, db := range dbs {
-			if db == "zz" {
+			if db == zzTestDb {
 				exist = true
 			}
 		}
@@ -1837,13 +1840,13 @@ func TestRunCommand(t *testing.T) {
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
 		assert.Equal(t, nil, err, "should be equal")
 
-		_, err = conn.Client.Database("zz").Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
+		_, err = conn.Client.Database(zzTestDb).Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
 		assert.Equal(t, nil, err, "should be equal")
 
 		log := &oplog.PartialLog{
 			ParsedLog: oplog.ParsedLog{
 				Operation: "c",
-				Namespace: "zz.$cmd",
+				Namespace: zzTestDb + ".$cmd",
 				Object: bson.D{
 					bson.E{
 						Key:   "dropDatabase",
@@ -1853,7 +1856,7 @@ func TestRunCommand(t *testing.T) {
 			},
 		}
 
-		err = RunCommand("zz", "dropDatabase", log, conn.Client)
+		err = RunCommand(zzTestDb, "dropDatabase", log, conn.Client)
 		assert.Equal(t, nil, err, "should be equal")
 
 		dbs, err := conn.Client.ListDatabaseNames(context.Background(), bson.D{})
@@ -1861,7 +1864,7 @@ func TestRunCommand(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 		exist := false
 		for _, db := range dbs {
-			if db == "zz" {
+			if db == zzTestDb {
 				exist = true
 			}
 		}
@@ -1877,13 +1880,13 @@ func TestRunCommand(t *testing.T) {
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
 		assert.Equal(t, nil, err, "should be equal")
 
-		_, err = conn.Client.Database("zz").Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
+		_, err = conn.Client.Database(zzTestDb).Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
 		assert.Equal(t, nil, err, "should be equal")
 
 		log := &oplog.PartialLog{
 			ParsedLog: oplog.ParsedLog{
 				Operation: "c",
-				Namespace: "zz.$cmd",
+				Namespace: zzTestDb + ".$cmd",
 				Object: bson.D{
 					bson.E{
 						Key:   "createIndexes",
@@ -1911,10 +1914,10 @@ func TestRunCommand(t *testing.T) {
 			},
 		}
 
-		err = RunCommand("zz", "createIndexes", log, conn.Client)
+		err = RunCommand(zzTestDb, "createIndexes", log, conn.Client)
 		assert.Equal(t, nil, err, "should be equal")
 
-		cursor, err := conn.Client.Database("zz").Collection("y").Indexes().List(context.Background())
+		cursor, err := conn.Client.Database(zzTestDb).Collection("y").Indexes().List(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		indexes := make([]bson.M, 0)
@@ -1945,16 +1948,16 @@ func TestRunCommand(t *testing.T) {
 		writer := NewDbWriter(conn, bson.E{Key: "g", Value: "1"}, true, 0)
 
 		// drop database
-		err = conn.Client.Database("zz").Drop(nil)
+		err = conn.Client.Database(zzTestDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
-		_, err = conn.Client.Database("zz").Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
+		_, err = conn.Client.Database(zzTestDb).Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
 		assert.Equal(t, nil, err, "should be equal")
 
 		log := &oplog.PartialLog{
 			ParsedLog: oplog.ParsedLog{
 				Operation: "c",
-				Namespace: "zz.$cmd",
+				Namespace: zzTestDb + ".$cmd",
 				Object: bson.D{
 					bson.E{
 						Key:   "createIndexes",
@@ -1985,10 +1988,10 @@ func TestRunCommand(t *testing.T) {
 			partialLog: log,
 		}}
 
-		err = writer.doCommand("zz", bson.E{}, []*OplogRecord{oplogRecord})
+		err = writer.doCommand(zzTestDb, bson.E{}, []*OplogRecord{oplogRecord})
 		assert.Equal(t, nil, err, "should be equal")
 
-		cursor, err := conn.Client.Database("zz").Collection("y").Indexes().List(context.Background())
+		cursor, err := conn.Client.Database(zzTestDb).Collection("y").Indexes().List(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		indexes := make([]bson.M, 0)
@@ -2015,16 +2018,16 @@ func TestRunCommand(t *testing.T) {
 		assert.Equal(t, nil, err, "should be equal")
 
 		// drop database
-		err = conn.Client.Database("hh").Drop(nil)
+		err = conn.Client.Database(hhTestDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
-		_, err = conn.Client.Database("hh").Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
+		_, err = conn.Client.Database(hhTestDb).Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
 		assert.Equal(t, nil, err, "should be equal")
 
 		log := &oplog.PartialLog{
 			ParsedLog: oplog.ParsedLog{
 				Operation: "c",
-				Namespace: "hh.$cmd",
+				Namespace: hhTestDb + ".$cmd",
 				Object: bson.D{
 					bson.E{
 						Key:   "commitIndexBuild",
@@ -2051,10 +2054,10 @@ func TestRunCommand(t *testing.T) {
 			},
 		}
 
-		err = RunCommand("hh", "commitIndexBuild", log, conn.Client)
+		err = RunCommand(hhTestDb, "commitIndexBuild", log, conn.Client)
 		assert.Equal(t, nil, err, "should be equal")
 
-		cursor, err := conn.Client.Database("hh").Collection("y").Indexes().List(context.Background())
+		cursor, err := conn.Client.Database(hhTestDb).Collection("y").Indexes().List(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		indexes := make([]bson.M, 0)
@@ -2085,16 +2088,16 @@ func TestRunCommand(t *testing.T) {
 		writer := NewDbWriter(conn, bson.E{Key: "g", Value: "1"}, true, 0)
 
 		// drop database
-		err = conn.Client.Database("hh").Drop(nil)
+		err = conn.Client.Database(hhTestDb).Drop(nil)
 		assert.Equal(t, nil, err, "should be equal")
 
-		_, err = conn.Client.Database("hh").Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
+		_, err = conn.Client.Database(hhTestDb).Collection("y").InsertOne(context.Background(), bson.M{"x": 1})
 		assert.Equal(t, nil, err, "should be equal")
 
 		log := &oplog.PartialLog{
 			ParsedLog: oplog.ParsedLog{
 				Operation: "c",
-				Namespace: "hh.$cmd",
+				Namespace: hhTestDb + ".$cmd",
 				Object: bson.D{
 					bson.E{
 						Key:   "commitIndexBuild",
@@ -2118,10 +2121,10 @@ func TestRunCommand(t *testing.T) {
 			partialLog: log,
 		}}
 
-		err = writer.doCommand("hh", bson.E{}, []*OplogRecord{oplogRecord})
+		err = writer.doCommand(hhTestDb, bson.E{}, []*OplogRecord{oplogRecord})
 		assert.Equal(t, nil, err, "should be equal")
 
-		cursor, err := conn.Client.Database("hh").Collection("y").Indexes().List(context.Background())
+		cursor, err := conn.Client.Database(hhTestDb).Collection("y").Indexes().List(context.Background())
 		assert.Equal(t, nil, err, "should be equal")
 
 		indexes := make([]bson.M, 0)
@@ -2280,11 +2283,12 @@ func TestHasOriginalSpec(t *testing.T) {
 //   - RunCommand: commitIndexBuild with originalSpec converted to createIndexes on logical collection
 //     instead of system.buckets.xx
 func TestTimeSeriesIntegration(t *testing.T) {
+	testMongoAddress := unit_test_common.RequireTestUrlLegacy(t)
 	utils.InitialLogger("", "", "debug", true, 1)
 	conn, err := utils.NewMongoCommunityConn(testMongoAddress, "primary", true,
 		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
 	assert.Equal(t, nil, err, "should be equal")
-	tsTestDb := "ts_test"
+	tsTestDb := unit_test_common.UniqueTestDB("writer_ts")
 	tsCollection := "weather"
 	// Clean up first
 	_ = conn.Client.Database(tsTestDb).Drop(nil)
@@ -2308,7 +2312,7 @@ func TestTimeSeriesIntegration(t *testing.T) {
 		fmt.Printf("TestTimeSeriesIntegration case %d. doInsert system.views applyOps bypass\n", nr)
 		nr++
 		// Drop ts_test2 to test inserting a view definition via applyOps
-		viewTestDb := "ts_test2"
+		viewTestDb := unit_test_common.UniqueTestDB("writer_ts_view")
 		_ = conn.Client.Database(viewTestDb).Drop(nil)
 		// applyOps insert requires the target namespace (system.views) to exist.
 		// In real replay, "create" DDL for the time-series collection runs first,
@@ -2623,7 +2627,7 @@ func TestTimeSeriesIntegration(t *testing.T) {
 		fmt.Printf("TestTimeSeriesIntegration case %d. RunCommand commitIndexBuild with originalSpec\n", nr)
 		nr++
 		// Create a fresh time-series collection for index test
-		idxTestDb := "ts_test_idx"
+		idxTestDb := unit_test_common.UniqueTestDB("writer_ts_idx")
 		_ = conn.Client.Database(idxTestDb).Drop(nil)
 		err = conn.Client.Database(idxTestDb).RunCommand(nil, bson.D{
 			{Key: "create", Value: tsCollection},
