@@ -317,6 +317,36 @@ func RequireTestUrl90Sharding(t *testing.T) string {
 	return rawURL
 }
 
+// RequireTestUrl80Plus returns a MongoDB 8.0+ replica-set target for tests
+// that need newer server behaviour (for example time-series bucket binary
+// column diffs). It prefers a configured legacy/generic target that already
+// runs FCV >= 8.0, otherwise it falls back to MONGOSHAKE_TEST_URL_90. The bool
+// reports whether the target is viewless (FCV >= 9.0) so callers can assert
+// the matching time-series oplog shape.
+func RequireTestUrl80Plus(t *testing.T) (string, bool) {
+	t.Helper()
+	if raw, ok := ConfiguredLegacyTestURL(); ok && strings.TrimSpace(raw) != "" {
+		major, err := probeTargetFCVMajor(raw)
+		if err == nil && major >= 8 {
+			return strings.TrimSpace(raw), major >= 9
+		}
+	}
+	raw := strings.TrimSpace(testEnvValue(EnvTestUrl90))
+	if raw == "" {
+		t.Fatalf("no MongoDB 8.0+ target configured: set %s to a legacy 8.0+ target or %s to a 9.0 target",
+			EnvTestUrl, EnvTestUrl90)
+	}
+	major, err := probeTargetFCVMajor(raw)
+	if err != nil {
+		t.Fatalf("failed to probe FCV of %s target[%s]: %s",
+			EnvTestUrl90, probeTargetLabel(raw), probeErrorSummary(err))
+	}
+	if major < 8 {
+		t.Fatalf("%s target FCV major=%d, expected MongoDB 8.0+", EnvTestUrl90, major)
+	}
+	return raw, major >= 9
+}
+
 // RequireTestUrlLegacy returns the configured legacy/generic target (same
 // resolution rules as LegacyTestURL) and requires target FCV < 9.0. Missing
 // configuration fails loudly; it never falls back to localhost.

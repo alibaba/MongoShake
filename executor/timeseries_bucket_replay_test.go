@@ -1,10 +1,10 @@
 package executor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +54,7 @@ import (
 // Note that mongo:8.0 images cannot start on Docker Desktop with a Linux kernel
 // 6.19 or newer (SERVER-121912); mongo:8.2 works.
 func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
-	testMongoAddress := unit_test_common.RequireTestUrlLegacy(t)
+	testMongoAddress, viewless := unit_test_common.RequireTestUrl80Plus(t)
 	utils.InitialLogger("", "", "info", true, 1)
 
 	srcDB := unit_test_common.UniqueTestDB("ts_bsrc")
@@ -63,6 +63,12 @@ func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
 		tsColl  = "weather"
 		buckets = "system.buckets." + tsColl
 	)
+	captureNS, targetColl := srcDB+"."+buckets, buckets
+	if viewless {
+		// 9.0 viewless time-series uses the logical namespace and marks oplogs
+		// with isTimeseries; direct access to system.buckets is rejected.
+		captureNS, targetColl = srcDB+"."+tsColl, tsColl
+	}
 
 	conn, err := utils.NewMongoCommunityConn(testMongoAddress, "primary", true,
 		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, "")
@@ -77,25 +83,8 @@ func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
 		_ = conn.Client.Database(tgtDB).Drop(nil)
 	}()
 
-	// precondition 1: `b` is not a document diff section before 8.0, so there is
-	// nothing for this test to capture on an older server. The version is read
-	// directly because GetAndCompareVersion reports "below threshold" through its
-	// error return rather than a false bool.
-	version, err := utils.GetDBVersion(conn)
-	if err != nil {
-		t.Fatalf("read server version: %v", err)
-	}
-	major, err := strconv.Atoi(strings.SplitN(version, ".", 2)[0])
-	if err != nil {
-		t.Fatalf("parse server version %q: %v", version, err)
-	}
-	if major < 8 {
-		t.Skipf("server is MongoDB %s, older than 8.0, where time-series bucket "+
-			"diffs carry no binary column ('b') section at all", version)
-	}
-
-	// precondition 2: the real diff is lifted out of the oplog, and a standalone
-	// keeps none
+	// precondition: the real diff is lifted out of the oplog, and a standalone
+	// keeps none. RequireTestUrl80Plus already enforced a MongoDB 8.0+ target.
 	var hello bson.M
 	if err := conn.Client.Database("admin").RunCommand(nil,
 		bson.D{{Key: "hello", Value: 1}}).Decode(&hello); err != nil {
@@ -153,7 +142,7 @@ func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
 		hasB bool
 	}
 	cur, err := conn.Client.Database("local").Collection("oplog.rs").Find(nil,
-		bson.M{"ns": srcDB + "." + buckets, "ts": bson.M{"$gt": startTs}},
+		bson.M{"ns": captureNS, "ts": bson.M{"$gt": startTs}},
 		options.Find().SetSort(bson.D{{Key: "ts", Value: 1}}))
 	if err != nil {
 		t.Fatalf("read oplog: %v", err)
@@ -193,13 +182,15 @@ func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
 	if err := createTsCollection(conn.Client, tgtDB, tsColl); err != nil {
 		t.Fatalf("create target time-series collection: %v", err)
 	}
+	ResetTimeseriesMetaCacheForTest()
+	defer ResetTimeseriesMetaCacheForTest()
 	writer := NewDbWriter(conn, bson.E{}, false, 0)
 	for i, c := range captured {
 		partialLog, err := oplog.ParseRaw(c.raw)
 		if err != nil {
 			t.Fatalf("ParseRaw of captured bucket op[%d]: %v", i, err)
 		}
-		partialLog.Namespace = tgtDB + "." + buckets
+		partialLog.Namespace = tgtDB + "." + targetColl
 		records := []*OplogRecord{{
 			original: &PartialLogWithCallback{partialLog: partialLog, callback: func() {}},
 			wait:     nil,
@@ -208,9 +199,9 @@ func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
 		var writeErr error
 		switch partialLog.Operation {
 		case "i":
-			writeErr = writer.doInsert(tgtDB, buckets, bson.E{}, records, false)
+			writeErr = writer.doInsert(tgtDB, targetColl, bson.E{}, records, false)
 		case "u":
-			writeErr = writer.doUpdate(tgtDB, buckets, bson.E{}, records, false)
+			writeErr = writer.doUpdate(tgtDB, targetColl, bson.E{}, records, false)
 		default:
 			t.Fatalf("unexpected bucket op[%d] type %q", i, partialLog.Operation)
 		}
@@ -221,30 +212,49 @@ func TestTimeSeriesBucketBinaryColumnReplay(t *testing.T) {
 	}
 
 	// ---- the target bucket must match the source's ----
-	srcBuckets, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, srcDB, buckets, nil)
-	if err != nil {
-		t.Fatalf("read source buckets: %v", err)
-	}
-	tgtBuckets, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, tgtDB, buckets, nil)
-	if err != nil {
-		t.Fatalf("read target buckets: %v", err)
-	}
-	if len(srcBuckets) == 0 {
-		t.Fatalf("source has no bucket, the fixture did not write anything")
-	}
-	if len(srcBuckets) != len(tgtBuckets) {
-		t.Fatalf("bucket count differs: source %d, target %d", len(srcBuckets), len(tgtBuckets))
-	}
-	sort.Slice(srcBuckets, func(i, j int) bool {
-		return fmt.Sprint(srcBuckets[i]["_id"]) < fmt.Sprint(srcBuckets[j]["_id"])
-	})
-	sort.Slice(tgtBuckets, func(i, j int) bool {
-		return fmt.Sprint(tgtBuckets[i]["_id"]) < fmt.Sprint(tgtBuckets[j]["_id"])
-	})
-	for i := range srcBuckets {
-		if tsbCanonical(srcBuckets[i]) != tsbCanonical(tgtBuckets[i]) {
-			t.Errorf("bucket %v differs after replay:\n  src=%s\n  tgt=%s",
-				srcBuckets[i]["_id"], tsbCanonical(srcBuckets[i]), tsbCanonical(tgtBuckets[i]))
+	if viewless {
+		srcBuckets := tsbRawBucketDocs(t, conn, srcDB, tsColl)
+		tgtBuckets := tsbRawBucketDocs(t, conn, tgtDB, tsColl)
+		if len(srcBuckets) == 0 {
+			t.Fatalf("source has no raw bucket, the fixture did not write anything")
+		}
+		if len(srcBuckets) != len(tgtBuckets) {
+			t.Fatalf("raw bucket count differs: source %d, target %d", len(srcBuckets), len(tgtBuckets))
+		}
+		sort.Strings(srcBuckets)
+		sort.Strings(tgtBuckets)
+		for i := range srcBuckets {
+			if srcBuckets[i] != tgtBuckets[i] {
+				t.Errorf("raw bucket %d differs after replay:\n  src=%s\n  tgt=%s",
+					i, srcBuckets[i], tgtBuckets[i])
+			}
+		}
+	} else {
+		srcBuckets, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, srcDB, buckets, nil)
+		if err != nil {
+			t.Fatalf("read source buckets: %v", err)
+		}
+		tgtBuckets, err := unit_test_common.FetchAllDocumentBsonM(conn.Client, tgtDB, buckets, nil)
+		if err != nil {
+			t.Fatalf("read target buckets: %v", err)
+		}
+		if len(srcBuckets) == 0 {
+			t.Fatalf("source has no bucket, the fixture did not write anything")
+		}
+		if len(srcBuckets) != len(tgtBuckets) {
+			t.Fatalf("bucket count differs: source %d, target %d", len(srcBuckets), len(tgtBuckets))
+		}
+		sort.Slice(srcBuckets, func(i, j int) bool {
+			return fmt.Sprint(srcBuckets[i]["_id"]) < fmt.Sprint(srcBuckets[j]["_id"])
+		})
+		sort.Slice(tgtBuckets, func(i, j int) bool {
+			return fmt.Sprint(tgtBuckets[i]["_id"]) < fmt.Sprint(tgtBuckets[j]["_id"])
+		})
+		for i := range srcBuckets {
+			if tsbCanonical(srcBuckets[i]) != tsbCanonical(tgtBuckets[i]) {
+				t.Errorf("bucket %v differs after replay:\n  src=%s\n  tgt=%s",
+					srcBuckets[i]["_id"], tsbCanonical(srcBuckets[i]), tsbCanonical(tgtBuckets[i]))
+			}
 		}
 	}
 
@@ -461,6 +471,49 @@ func createTsCollection(client *mongo.Client, db, coll string) error {
 			{Key: "granularity", Value: "hours"},
 		}},
 	}).Err()
+}
+
+// tsbRawBucketDocs reads the physical viewless bucket documents through the
+// rawData API. Direct reads of system.buckets.<coll> are rejected on 9.0.
+func tsbRawBucketDocs(t *testing.T, conn *utils.MongoCommunityConn, db, coll string) []string {
+	t.Helper()
+	res, err := conn.Client.Database(db).RunCommand(context.Background(), bson.D{
+		{Key: "find", Value: coll},
+		{Key: "filter", Value: bson.D{}},
+		{Key: "rawData", Value: true},
+	}).DecodeBytes()
+	if err != nil {
+		t.Fatalf("rawData find %s.%s: %v", db, coll, err)
+	}
+	cur, ok := res.Lookup("cursor").DocumentOK()
+	if !ok {
+		t.Fatalf("rawData find %s.%s: cursor is not a document", db, coll)
+	}
+	batchVal, err := cur.LookupErr("firstBatch")
+	if err != nil {
+		t.Fatalf("rawData find %s.%s: firstBatch: %v", db, coll, err)
+	}
+	arr, ok := batchVal.ArrayOK()
+	if !ok {
+		t.Fatalf("rawData find %s.%s: firstBatch is not an array", db, coll)
+	}
+	vals, err := arr.Values()
+	if err != nil {
+		t.Fatalf("rawData find %s.%s: values: %v", db, coll, err)
+	}
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		raw, ok := v.DocumentOK()
+		if !ok {
+			t.Fatalf("rawData find %s.%s: bucket entry is not a document", db, coll)
+		}
+		var d bson.D
+		if err := bson.Unmarshal(raw, &d); err != nil {
+			t.Fatalf("rawData find %s.%s: decode bucket: %v", db, coll, err)
+		}
+		out = append(out, tsbCanonical(d))
+	}
+	return out
 }
 
 func tsbCanonicalSet(docs []bson.M) []string {

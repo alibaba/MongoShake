@@ -120,6 +120,11 @@ func writeConf(t *testing.T, srcURL, tgtURL, logDir string, cfgSvrURL ...string)
 		set("incr_sync.tunnel.write_thread", "2")
 		// sharded source requires an explicit checkpoint storage; use shard1
 		set("checkpoint.storage.url", strings.Split(srcURL, ";")[0])
+		// This scenario only syncs these two namespaces. Keep unrelated
+		// fromMigrate oplogs (balancer moves or a leftover resharding on the
+		// shared cluster) from reaching moveChunkFilter, which deliberately
+		// panics on them.
+		set("filter.namespace.white", testDB+"."+testColl+";txnpintest2.c2")
 	}
 	set("tunnel.address", tgtURL)
 	set("mongo_connect_mode", "standalone") // SetDirect(true), required for mapped ports

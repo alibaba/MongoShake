@@ -38,6 +38,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,17 +50,42 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+
+	"github.com/alibaba/MongoShake/v2/unit_test_common"
+)
+
+var (
+	uniqDB   = unit_test_common.UniqueTestDB("uniq1015")
+	uniqCkpt = unit_test_common.UniqueTestDB("ckpt_uniq1015")
 )
 
 const (
-	uniqDB   = "uniq1015"
 	uniqColl = "orders"
-	uniqCkpt = "ckpt_uniq1015_it"
 
 	// worker 0 must still be draining these when the racing insert is replayed
 	uniqFillerCount = 200
 	uniqRounds      = 3
 )
+
+func uniqueFreePorts(t *testing.T, n int) []string {
+	t.Helper()
+	listeners := make([]net.Listener, 0, n)
+	defer func() {
+		for _, l := range listeners {
+			_ = l.Close()
+		}
+	}()
+	ports := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("reserve port: %v", err)
+		}
+		listeners = append(listeners, l)
+		ports = append(ports, strconv.Itoa(l.Addr().(*net.TCPAddr).Port))
+	}
+	return ports
+}
 
 func writeUniqueConf(t *testing.T, srcURL, tgtURL, logDir string, ddlEnable bool) string {
 	t.Helper()
@@ -93,10 +119,11 @@ func writeUniqueConf(t *testing.T, srcURL, tgtURL, logDir string, ddlEnable bool
 	set("checkpoint.storage.collection", uniqCkpt)
 	set("checkpoint.interval", "1000")
 	set("checkpoint.start_position", time.Now().UTC().Format("2006-01-02T15:04:05Z"))
-	set("full_sync.http_port", "19121")
-	set("incr_sync.http_port", "19120")
-	set("prom.http_port", "19122")
-	set("system_profile_port", "19220")
+	ports := uniqueFreePorts(t, 4)
+	set("full_sync.http_port", ports[0])
+	set("incr_sync.http_port", ports[1])
+	set("prom.http_port", ports[2])
+	set("system_profile_port", ports[3])
 	set("log.dir", logDir)
 	set("log.file", "collector-it.log")
 	set("tunnel.kafka.producer.max_message_bytes", "18874368")
@@ -361,7 +388,7 @@ func TestAutoUniqueIndexOrderedReplayAtStartup(t *testing.T) {
 
 	waitUniqueCkpt(t, src, uniqCkpt, startupTO)
 
-	requireOrderedReplayLog(t, logDir, 30*time.Second, "replay in order", "uniq1015.orders")
+	requireOrderedReplayLog(t, logDir, 30*time.Second, "replay in order", uniqDB+"."+uniqColl)
 
 	for round := 0; round < uniqRounds; round++ {
 		runUniqueHazard(t, src.Database(uniqDB).Collection(uniqColl), round)
@@ -426,7 +453,7 @@ func TestAutoUniqueIndexCreatedAtRuntime(t *testing.T) {
 	}
 	assertHazardResult(t, tgt, uniqRounds)
 
-	requireOrderedReplayLog(t, logDir, 30*time.Second, "switched to ordered replay", "uniq1015.orders")
+	requireOrderedReplayLog(t, logDir, 30*time.Second, "switched to ordered replay", uniqDB+"."+uniqColl)
 	t.Logf("the namespace created without a unique index kept every document after the DDL switch")
 }
 
@@ -480,7 +507,7 @@ func TestAutoUniqueIndexOnEmptyCollection(t *testing.T) {
 	}
 	assertHazardResult(t, tgt, uniqRounds)
 
-	requireOrderedReplayLog(t, logDir, 30*time.Second, "switched to ordered replay", "uniq1015.orders")
+	requireOrderedReplayLog(t, logDir, 30*time.Second, "switched to ordered replay", uniqDB+"."+uniqColl)
 	t.Logf("the namespace indexed while empty kept every document")
 }
 
@@ -556,7 +583,7 @@ func TestAutoUniqueIndexConvertedByCollMod(t *testing.T) {
 	}
 	assertHazardResult(t, tgt, uniqRounds)
 
-	requireOrderedReplayLog(t, logDir, 30*time.Second, "switched to ordered replay", "uniq1015.orders")
+	requireOrderedReplayLog(t, logDir, 30*time.Second, "switched to ordered replay", uniqDB+"."+uniqColl)
 	t.Logf("the index converted by collMod switched the namespace to ordered replay")
 }
 

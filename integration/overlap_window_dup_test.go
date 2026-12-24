@@ -449,15 +449,28 @@ func TestOverlapWindowParallelDiskApply(t *testing.T) {
 		}
 	})
 
-	// Insert a bounded burst right after the scan starts, then STOP well
-	// before the scan ends (the large seed + small batches keep the scan
-	// running for several seconds). Every burst doc is carried by the scan
-	// AND replayed from the spool — the overlap-window dups asserted here.
-	// The burst must end before the scan does: inserts continuing past
+	// Insert a bounded burst while the scan is at an early, known point rather
+	// than after a log line. Every burst doc has a larger _id and is carried by
+	// the scan AND replayed from the spool — the overlap-window dups asserted
+	// here. The burst must end before the scan does: inserts continuing past
 	// fullFinishTs would share boundary batches with in-window dups, and the
 	// batch-level window check conservatively converts such batches (design
-	// decision 2 in #1047), making a zero-update assertion timing-dependent.
-	overlapWaitLogMarker(t, logDir, "document syncer-0 do replication", startupTO)
+	// decision 2 in #1047). Waiting for the target to hold a small prefix of
+	// the 60000 seed docs guarantees a long remaining scan even under -cover,
+	// where per-operation timings stretch unpredictably (12-09 and 12-24
+	// instrumented runs failed on batches straddling the scan boundary).
+	progressDeadline := time.Now().Add(startupTO)
+	for {
+		seen, countErr := tgt.Database(overlapDB).Collection(overlapColl).
+			CountDocuments(ctx, bson.M{})
+		if countErr == nil && seen >= 100 {
+			break
+		}
+		if time.Now().After(progressDeadline) {
+			t.Fatalf("full scan did not write an early prefix to the target within %v", startupTO)
+		}
+		time.Sleep(pollPeriod)
+	}
 	duringFull := 0
 	for duringFull < 100 {
 		_, err := src.Database(overlapDB).Collection(overlapColl).InsertOne(ctx,
