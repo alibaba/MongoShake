@@ -69,22 +69,42 @@ const (
 
 func uniqueFreePorts(t *testing.T, n int) []string {
 	t.Helper()
-	listeners := make([]net.Listener, 0, n)
-	defer func() {
+	// Keep HTTP/profile ports below the OS ephemeral range (49152-65535 on
+	// macOS). Ports picked from net.Listen(":0") can otherwise be stolen by a
+	// concurrent outbound Mongo connection as its source port before the
+	// collector binds them, leaving it dead on startup and the checkpoint
+	// waiter timing out (2026-12-24 full integration run).
+	seed := int64(os.Getpid())*1000003 + time.Now().UnixNano()/1e6
+	base := 21000 + int(seed%2500)
+	for attempt := 0; attempt < 50; attempt++ {
+		candidate := base + attempt*8
+		for candidate+n >= 24000 {
+			candidate = 21000 + (candidate-21000)%2800
+		}
+		listeners := make([]net.Listener, 0, n)
+		ok := true
+		for i := 0; i < n; i++ {
+			l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", candidate+i))
+			if err != nil {
+				ok = false
+				break
+			}
+			listeners = append(listeners, l)
+		}
 		for _, l := range listeners {
 			_ = l.Close()
 		}
-	}()
-	ports := make([]string, 0, n)
-	for i := 0; i < n; i++ {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatalf("reserve port: %v", err)
+		if !ok {
+			continue
 		}
-		listeners = append(listeners, l)
-		ports = append(ports, strconv.Itoa(l.Addr().(*net.TCPAddr).Port))
+		ports := make([]string, 0, n)
+		for i := 0; i < n; i++ {
+			ports = append(ports, strconv.Itoa(candidate+i))
+		}
+		return ports
 	}
-	return ports
+	t.Fatalf("could not find %d free low-range ports", n)
+	return nil
 }
 
 func writeUniqueConf(t *testing.T, srcURL, tgtURL, logDir string, ddlEnable bool) string {

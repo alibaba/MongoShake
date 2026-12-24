@@ -233,6 +233,7 @@ func (p *collectorProc) dumpLog(t *testing.T) {
 		t.Logf("%s tail:\n%s", name, strings.Join(lines, "\n"))
 	}
 	tail(filepath.Join("logs", "collector-it.log"), 40)
+	tail("collector-it.log", 40)
 	tail(consoleLogName, 20)
 }
 
