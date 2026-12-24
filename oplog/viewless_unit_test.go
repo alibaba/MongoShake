@@ -113,6 +113,29 @@ func TestViewlessUnitCodec(t *testing.T) {
 	assert.True(t, innerOps[0].IsTimeseries)
 	assert.Equal(t, "bucket1", GetKey(innerOps[0].Query, "_id"))
 	assert.NotNil(t, innerOps[0].UI)
+
+	// An outer flagged applyOps with unmarked inner ops must propagate the
+	// viewless-target requirement without blindly setting IsTimeseries.
+	outerFlaggedRaw, err := bson.Marshal(bson.D{
+		{Key: "ts", Value: primitive.Timestamp{T: 300, I: 2}},
+		{Key: "v", Value: 2},
+		{Key: "op", Value: "c"},
+		{Key: "ns", Value: "admin.$cmd"},
+		{Key: "isTimeseries", Value: true},
+		{Key: "o", Value: bson.D{{Key: "applyOps", Value: bson.A{bson.D{
+			{Key: "op", Value: "i"},
+			{Key: "ns", Value: "db.ts"},
+			{Key: "o", Value: bson.D{{Key: "_id", Value: int32(1)}}},
+		}}}}},
+	})
+	assert.NoError(t, err)
+	var outerFlagged ParsedLog
+	assert.NoError(t, bson.Unmarshal(outerFlaggedRaw, &outerFlagged))
+	innerOps, err = ExtractInnerOps(&outerFlagged)
+	assert.NoError(t, err)
+	assert.Len(t, innerOps, 1)
+	assert.True(t, innerOps[0].RequiresViewlessTarget, "outer flag must survive unpacking")
+	assert.False(t, innerOps[0].IsTimeseries, "unmarked inner op must not be forced to timeseries")
 }
 
 func TestDumpOmitEmpty(t *testing.T) {

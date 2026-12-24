@@ -181,6 +181,25 @@ func TestViewlessUnitMetaCacheURLIsolation(t *testing.T) {
 	assert.Equal(t, "collection", meta2.Type)
 }
 
+func TestViewlessUnitRawWriteDeterministicErrorWithWriteConcern(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("badvalue plus write concern is fatal", func(mt *mtest.T) {
+		conn := &utils.MongoCommunityConn{Client: mt.Client, URL: "mongodb://viewless-mock"}
+		resp := mtest.CreateWriteErrorsResponse(mtest.WriteError{
+			Index: 0, Code: 2, Message: "BadValue",
+		})
+		resp = append(resp, bson.E{Key: "writeConcernError", Value: bson.D{
+			{Key: "code", Value: 64}, {Key: "errmsg", Value: "waiting for replication timed out"},
+		}})
+		mt.AddMockResponses(resp)
+		err := rawInsertDocs(conn, "db", "ts", []bson.D{bson.D{{Key: "_id", Value: int32(1)}}}, true)
+		require.Error(mt, err)
+		assert.True(mt, isFatalError(err), "deterministic write error must not be retried because of write-concern")
+		assert.Contains(mt, err.Error(), "deterministic target error")
+		assert.Contains(mt, err.Error(), "write concern error")
+	})
+}
+
 func TestViewlessUnitRawUpdateOnInsertDupIgnore(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	mt.Run("ignore duplicate", func(mt *mtest.T) {
@@ -259,6 +278,17 @@ func TestViewlessUnitMixedWriteExceptionNotFatal(t *testing.T) {
 	}}
 	assert.False(t, isFatalError(classifyTargetError(dupOnly)))
 	assert.True(t, isDeterministicCommandError(mongo.CommandError{Code: 13, Message: "not authorized"}))
+
+	// A deterministic per-record error must still become fatal when the same
+	// response also carries a write-concern failure.
+	both := mongo.WriteException{
+		WriteErrors:       mongo.WriteErrors{{Index: 0, Code: 2, Message: "BadValue"}},
+		WriteConcernError: &mongo.WriteConcernError{Code: 64, Message: "waiting for replication timed out"},
+	}
+	err = classifyTargetError(both)
+	assert.True(t, isFatalError(err), "deterministic write error must win over write-concern retry")
+	assert.Contains(t, err.Error(), "deterministic target error")
+	assert.Contains(t, err.Error(), "write concern error", "both error classes must remain visible for diagnosis")
 }
 
 func TestViewlessUnitOuterApplyOpsClassification(t *testing.T) {
@@ -300,6 +330,33 @@ func TestViewlessUnitOuterApplyOpsClassification(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, isFatalError(err))
 	assert.Contains(t, err.Error(), "cannot determine target FCV")
+
+	// Unpacked inner ops carry the independent requirement flag without
+	// IsTimeseries; on a viewless target they use normal collection metadata
+	// rather than being forced onto the timeseries path.
+	reqInner := &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
+		Operation: "i", Namespace: "db.ts", RequiresViewlessTarget: true,
+	}}
+	for _, topo := range []targetTopoInfo{
+		{FCVKnown: true, ViewlessMode: false},
+		{FCVKnown: false, IsMongos: true},
+		{FCVKnown: false, FCVErr: "denied"},
+	} {
+		_, err = classifyTimeseriesOp(reqInner, "db", "ts", topo, lookupFromMap(nil))
+		require.Error(t, err)
+		assert.True(t, isFatalError(err), "topo=%+v", topo)
+	}
+	kind, err = classifyTimeseriesOp(reqInner, "db", "ts", targetTopoInfo{FCVKnown: true, ViewlessMode: true},
+		lookupFromMap(map[string]collMetaInfo{"db.ts": {Exists: true, Type: "timeseries"}}))
+	require.NoError(t, err)
+	assert.Equal(t, tsKindViewless, kind)
+	reqPlain := &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
+		Operation: "i", Namespace: "db.plain", RequiresViewlessTarget: true,
+	}}
+	kind, err = classifyTimeseriesOp(reqPlain, "db", "plain", targetTopoInfo{FCVKnown: true, ViewlessMode: true},
+		lookupFromMap(map[string]collMetaInfo{"db.plain": {Exists: true, Type: "collection"}}))
+	require.NoError(t, err)
+	assert.Equal(t, tsKindNormal, kind, "mixed ordinary inner ops must not be forced to timeseries replay")
 }
 
 func TestViewlessUnitFetchTopoFCVErrorDeferred(t *testing.T) {
@@ -509,5 +566,74 @@ func TestViewlessUnitRenameDDLNamespaceAmbiguousFatal(t *testing.T) {
 			assert.Contains(mt, err.Error(), tc.wantDetail)
 			assert.NotEmpty(mt, mt.GetAllStartedEvents(), "rename command should have been issued before the race error")
 		})
+	}
+}
+
+func TestViewlessUnitMemoSeparatesRequirementFlag(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	orders := []struct {
+		name     string
+		firstReq bool
+	}{
+		{name: "ordinary first", firstReq: false},
+		{name: "protected first", firstReq: true},
+	}
+	writers := []struct {
+		name string
+		run  func(*mtest.T, *utils.MongoCommunityConn, []*OplogRecord) error
+	}{
+		{
+			name: "bulk",
+			run: func(mt *mtest.T, conn *utils.MongoCommunityConn, records []*OplogRecord) error {
+				return (&BulkWriter{conn: conn}).doInsert("db", "ts", bson.E{}, records, false)
+			},
+		},
+		{
+			name: "single",
+			run: func(mt *mtest.T, conn *utils.MongoCommunityConn, records []*OplogRecord) error {
+				return (&SingleWriter{conn: conn}).doInsert("db", "ts", bson.E{}, records, false)
+			},
+		},
+		{
+			name: "command",
+			run: func(mt *mtest.T, conn *utils.MongoCommunityConn, records []*OplogRecord) error {
+				return (&CommandWriter{conn: conn}).doInsert("db", "ts", bson.E{}, records, false)
+			},
+		},
+	}
+	for _, w := range writers {
+		for _, order := range orders {
+			w, order := w, order
+			mt.Run(w.name+"/"+order.name, func(mt *mtest.T) {
+				ResetTimeseriesMetaCacheForTest()
+				defer ResetTimeseriesMetaCacheForTest()
+				conn := &utils.MongoCommunityConn{Client: mt.Client, URL: "mongodb://memo-requirement-mock"}
+				tsMetaStore.Lock()
+				tsMetaStore.topo[targetTopoKey(conn)] = targetTopoInfo{FCVKnown: true, ViewlessMode: false}
+				tsMetaStore.Unlock()
+
+				makeRec := func(protected bool, id int32) *OplogRecord {
+					rec, _ := lazyRecord(mt, "i", bson.D{{Key: "_id", Value: id}})
+					pl := rec.original.partialLog
+					pl.Namespace = "db.ts"
+					pl.IsTimeseries = false
+					pl.RequiresViewlessTarget = protected
+					return rec
+				}
+				first := makeRec(order.firstReq, 1)
+				second := makeRec(!order.firstReq, 2)
+				combiner := LogsGroupCombiner{maxGroupNr: 10, maxGroupSize: 1024 * 1024}
+				groups := combiner.mergeToGroups([]*OplogRecord{first, second})
+				require.Len(mt, groups, 1, "same namespace/op/gid must stay in one batch")
+				// Allow the buggy path (where the requirement is lost in the
+				// memo cache) to proceed far enough to execute a write.
+				mt.AddMockResponses(mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(1)}),
+					mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(1)}))
+				err := w.run(mt, conn, groups[0].oplogRecords)
+				require.Error(mt, err)
+				assert.True(mt, isFatalError(err),
+					"legacy target must reject the protected record in the same batch: %T %v", err, err)
+			})
+		}
 	}
 }

@@ -52,6 +52,10 @@ type ParsedLog struct {
 	// time-series oplog entries (featureFlagMarkTimeseriesEventsInOplog, FCV 9.0);
 	// absent on pre-9.0 oplogs and on transaction-inner operations.
 	IsTimeseries bool `bson:"isTimeseries,omitempty" json:"isTimeseries,omitempty"`
+	// RequiresViewlessTarget is an internal, non-wire flag propagated from a
+	// flagged outer applyOps to unpacked inner operations. It enforces target
+	// capability without forcing mixed ordinary inner ops onto the timeseries path.
+	RequiresViewlessTarget bool `bson:"-" json:"-"`
 
 	// Borrowed, immutable CRUD payloads. Use ObjectValue/QueryValue to read;
 	// call MaterializeObject before mutating Object. Not reflected wire fields.
@@ -106,7 +110,7 @@ func NewPartialLog(data bson.M) *PartialLog {
 		tagNameWithOption := logType.Field(i).Tag.Get("bson")
 		tagName := strings.Split(tagNameWithOption, ",")[0]
 		v, ok := data[tagName]
-		if !ok || v == nil {
+		if !ok || v == nil || tagName == "-" {
 			continue
 		}
 		assignParsedLogField(elem.Field(i), v)

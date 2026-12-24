@@ -59,19 +59,19 @@ func classifyTargetError(err error) error {
 	if err == nil || isFatalError(err) {
 		return err
 	}
-	if isWriteConcernError(err) {
-		return err
-	}
 	// Structured write exceptions are not fatal as a whole (they may contain
 	// duplicates or per-record validation failures), but an individual write
 	// error with a deterministic permission/option/namespace code must still
-	// fail loud and must not be retried/ignored.
+	// fail loud even when the same response also carries a write-concern error.
 	if writeErrors, _, ok := utils.InspectWriteError(err); ok {
 		for _, we := range writeErrors {
 			if isDeterministicMongoCode(we.Code) {
 				return fatalReplayf("deterministic target error: %v", err)
 			}
 		}
+		return err
+	}
+	if isWriteConcernError(err) {
 		return err
 	}
 	if isDeterministicCommandError(err) {
