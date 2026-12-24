@@ -568,3 +568,72 @@ func TestViewlessUnitRenameDDLNamespaceAmbiguousFatal(t *testing.T) {
 		})
 	}
 }
+
+func TestViewlessUnitMemoSeparatesRequirementFlag(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	orders := []struct {
+		name     string
+		firstReq bool
+	}{
+		{name: "ordinary first", firstReq: false},
+		{name: "protected first", firstReq: true},
+	}
+	writers := []struct {
+		name string
+		run  func(*mtest.T, *utils.MongoCommunityConn, []*OplogRecord) error
+	}{
+		{
+			name: "bulk",
+			run: func(mt *mtest.T, conn *utils.MongoCommunityConn, records []*OplogRecord) error {
+				return (&BulkWriter{conn: conn}).doInsert("db", "ts", bson.E{}, records, false)
+			},
+		},
+		{
+			name: "single",
+			run: func(mt *mtest.T, conn *utils.MongoCommunityConn, records []*OplogRecord) error {
+				return (&SingleWriter{conn: conn}).doInsert("db", "ts", bson.E{}, records, false)
+			},
+		},
+		{
+			name: "command",
+			run: func(mt *mtest.T, conn *utils.MongoCommunityConn, records []*OplogRecord) error {
+				return (&CommandWriter{conn: conn}).doInsert("db", "ts", bson.E{}, records, false)
+			},
+		},
+	}
+	for _, w := range writers {
+		for _, order := range orders {
+			w, order := w, order
+			mt.Run(w.name+"/"+order.name, func(mt *mtest.T) {
+				ResetTimeseriesMetaCacheForTest()
+				defer ResetTimeseriesMetaCacheForTest()
+				conn := &utils.MongoCommunityConn{Client: mt.Client, URL: "mongodb://memo-requirement-mock"}
+				tsMetaStore.Lock()
+				tsMetaStore.topo[targetTopoKey(conn)] = targetTopoInfo{FCVKnown: true, ViewlessMode: false}
+				tsMetaStore.Unlock()
+
+				makeRec := func(protected bool, id int32) *OplogRecord {
+					rec, _ := lazyRecord(mt, "i", bson.D{{Key: "_id", Value: id}})
+					pl := rec.original.partialLog
+					pl.Namespace = "db.ts"
+					pl.IsTimeseries = false
+					pl.RequiresViewlessTarget = protected
+					return rec
+				}
+				first := makeRec(order.firstReq, 1)
+				second := makeRec(!order.firstReq, 2)
+				combiner := LogsGroupCombiner{maxGroupNr: 10, maxGroupSize: 1024 * 1024}
+				groups := combiner.mergeToGroups([]*OplogRecord{first, second})
+				require.Len(mt, groups, 1, "same namespace/op/gid must stay in one batch")
+				// Allow the buggy path (where the requirement is lost in the
+				// memo cache) to proceed far enough to execute a write.
+				mt.AddMockResponses(mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(1)}),
+					mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(1)}))
+				err := w.run(mt, conn, groups[0].oplogRecords)
+				require.Error(mt, err)
+				assert.True(mt, isFatalError(err),
+					"legacy target must reject the protected record in the same batch: %T %v", err, err)
+			})
+		}
+	}
+}

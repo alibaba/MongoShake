@@ -394,7 +394,8 @@ type writerClassResult struct {
 // intentionally not cached globally).
 func classifyWriterOpMemo(conn *utils.MongoCommunityConn, pLog *oplog.PartialLog,
 	db, coll string, memo map[string]writerClassResult) (tsKind, error) {
-	key := pLog.Operation + "|" + strconv.FormatBool(pLog.IsTimeseries)
+	key := pLog.Operation + "|" + strconv.FormatBool(pLog.IsTimeseries) + "|" +
+		strconv.FormatBool(pLog.RequiresViewlessTarget)
 	if res, ok := memo[key]; ok {
 		return res.kind, res.err
 	}
