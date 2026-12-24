@@ -210,14 +210,16 @@ func TestViewlessIntegrationReplayCRUD(t *testing.T) {
 	mustNotEmpty(t, srcRaw)
 
 	// Replay with each writer to its own target timeseries collection.
+	// CommandWriter is constructed directly: metadata {g: ...} selects it through
+	// NewDbWriter, but public MongoDB rejects the internal cascade g field on
+	// command writes.
 	writers := []struct {
-		name       string
-		bulkInsert bool
-		metadata   bson.E
+		name   string
+		writer BasicWriter
 	}{
-		{name: "bulk", bulkInsert: true, metadata: bson.E{}},
-		{name: "single", bulkInsert: false, metadata: bson.E{}},
-		{name: "command", bulkInsert: true, metadata: bson.E{Key: "g", Value: "test-gid"}},
+		{name: "bulk", writer: NewDbWriter(conn, bson.E{}, true, 0)},
+		{name: "single", writer: NewDbWriter(conn, bson.E{}, false, 0)},
+		{name: "command", writer: &CommandWriter{conn: conn}},
 	}
 	for _, w := range writers {
 		t.Run(w.name, func(t *testing.T) {
@@ -225,8 +227,7 @@ func TestViewlessIntegrationReplayCRUD(t *testing.T) {
 			defer conn.Client.Database(dstDB).Drop(ctx)
 			itCreateTS(t, conn, dstDB, "ts")
 			itResetCache()
-			writer := NewDbWriter(conn, w.metadata, w.bulkInsert, 0)
-			itReplayWithWriter(t, conn, writer, srcDB, dstDB, w.metadata, logs)
+			itReplayWithWriter(t, conn, w.writer, srcDB, dstDB, bson.E{}, logs)
 			dstRaw := itRawFindAll(t, conn, dstDB, "ts")
 			assert.Len(t, dstRaw, len(srcRaw), "raw bucket count mismatch for writer %s", w.name)
 			// Compare bucket docs by _id.
