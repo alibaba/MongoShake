@@ -631,8 +631,8 @@ func TestV2OplogWithDiff(t *testing.T) {
 		bson.E{
 			Key: "diff",
 			Value: bson.D{
-				bson.E{Key: "d", Value: bson.E{Key: "info", Value: false}},
-				bson.E{Key: "i", Value: bson.E{Key: "extra", Value: "c"}},
+				bson.E{Key: "d", Value: bson.D{{Key: "info", Value: false}}},
+				bson.E{Key: "i", Value: bson.D{{Key: "extra", Value: "c"}}},
 				bson.E{Key: "sarrname", Value: bson.D{
 					bson.E{Key: "a", Value: true},
 					bson.E{Key: "s0", Value: bson.D{
@@ -677,27 +677,33 @@ func TestV2OplogWithDiff(t *testing.T) {
 	result := resultInterface.(bson.D)
 	fmt.Printf("result:%v\n", result)
 	assert.Equal(t, nil, err, "should be equal")
-	assert.Equal(t, "$unset", result[0].Key, "should be equal")
-	assert.Equal(t, bson.E{"info", false}, result[0].Value, "should be equal")
-	assert.Equal(t, "$set", result[1].Key, "should be equal")
-	assert.Equal(t, bson.E{"extra", "c"}, result[1].Value, "should be equal")
-	assert.Equal(t, "$set", result[2].Key, "should be equal")
+	// One entry per operator: sections that map to the same modifier are
+	// folded into that operator, so the command carries no repeated keys.
 	assert.Equal(t, bson.D{
-		{"arrname.0.count", 5},
-		{"arrname.0.nm", "c"}}, result[2].Value, "should be equal")
-	assert.Equal(t, "$set", result[3].Key, "should be equal")
-	assert.Equal(t, bson.D{{"arrname.0.extra", "ps"}}, result[3].Value, "should be equal")
-	assert.Equal(t, "$set", result[4].Key, "should be equal")
-	assert.Equal(t, bson.D{{"arrname.1.count", 6}}, result[4].Value, "should be equal")
-	assert.Equal(t, "$unset", result[5].Key, "should be equal")
-	assert.Equal(t, bson.D{{"arrname.m1.n", false}}, result[5].Value, "should be equal")
-	assert.Equal(t, "$set", result[6].Key, "should be equal")
-	assert.Equal(t, bson.D{{"arrname.n1.l", 2}}, result[6].Value, "should be equal")
-	assert.Equal(t, "$set", result[7].Key, "should be equal")
-	assert.Equal(t, bson.D{{"arrname.0", bson.D{
-		{"count", 10},
-		{"nm", "e"},
-	}}}, result[7].Value, "should be equal")
+		{"$unset", bson.D{
+			{"info", false},
+			{"arrname.m1.n", false},
+		}},
+		{"$set", bson.D{
+			{"extra", "c"},
+			{"arrname.0.count", 5},
+			{"arrname.0.nm", "c"},
+			{"arrname.0.extra", "ps"},
+			{"arrname.1.count", 6},
+			{"arrname.n1.l", 2},
+			{"arrname.0", bson.D{
+				{"count", 10},
+				{"nm", "e"},
+			}},
+		}},
+	}, result, "should be equal")
+	operatorCounts := map[string]int{}
+	for _, ele := range result {
+		operatorCounts[ele.Key]++
+	}
+	for key, count := range operatorCounts {
+		assert.Equal(t, 1, count, "operator %s must appear once", key)
+	}
 
 	object1 := bson.D{
 		bson.E{Key: "$v", Value: 2},

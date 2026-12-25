@@ -562,8 +562,15 @@ func (c v2Converter) convertDiff(prefixField string, obj bson.D) (interface{}, e
 	return result, err
 }
 
+// modifiers converts a $v:2 diff into the update operators a modifier-only
+// target accepts. A plain diff can carry several sections that map to the same
+// operator (i and u both become $set, for example), and the generated command
+// has to keep exactly one entry per operator: a document with a repeated
+// "$set" key is not valid BSON and the target rejects the whole command.
+// Sections are therefore folded into one operator document, in first-seen order.
 func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
-	var result bson.D
+	var order []string
+	sections := make(map[string]bson.D)
 
 	for _, ele := range obj {
 		if ele.Key == "d" || ele.Key == "i" || ele.Key == "u" {
@@ -576,9 +583,14 @@ func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
 			if ele.Key == "d" {
 				op = "$unset"
 			}
-			result = append(result, primitive.E{
-				Key:   op,
-				Value: combinePrefixField(prefixField, ele.Value)})
+			values, ok := combinePrefixField(prefixField, ele.Value).(bson.D)
+			if !ok {
+				return obj, fmt.Errorf("expected document for diff %q, got %T", ele.Key, ele.Value)
+			}
+			if _, seen := sections[op]; !seen {
+				order = append(order, op)
+			}
+			sections[op] = append(sections[op], values...)
 
 		} else if name, ok := strings.CutPrefix(ele.Key, "s"); ok {
 			// During overlap a dotted modifier could create a numeric key
@@ -598,18 +610,26 @@ func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
 			if err != nil {
 				return nil, err
 			}
-			result = append(result, changes...)
+			for _, change := range changes {
+				if _, seen := sections[change.Key]; !seen {
+					order = append(order, change.Key)
+				}
+				values, ok := change.Value.(bson.D)
+				if !ok {
+					return obj, fmt.Errorf("expected document for operator %q, got %T", change.Key, change.Value)
+				}
+				sections[change.Key] = append(sections[change.Key], values...)
+			}
 
 		} else if len(ele.Key) > 1 && ele.Key[0] == 'u' {
-			result = append(result, primitive.E{
-				Key: "$set",
-				Value: bson.D{
-					primitive.E{
-						Key:   prefixField + "." + ele.Key[1:],
-						Value: ele.Value,
-					},
-				},
-			})
+			values := bson.D{{
+				Key:   prefixField + "." + ele.Key[1:],
+				Value: ele.Value,
+			}}
+			if _, seen := sections["$set"]; !seen {
+				order = append(order, "$set")
+			}
+			sections["$set"] = append(sections["$set"], values...)
 
 		} else if ele.Key == "l" {
 			return nil, errV2NeedsPipeline
@@ -621,6 +641,10 @@ func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
 		}
 	}
 
+	result := bson.D{}
+	for _, op := range order {
+		result = append(result, primitive.E{Key: op, Value: sections[op]})
+	}
 	return result, nil
 }
 
