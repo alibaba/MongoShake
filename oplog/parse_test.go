@@ -4,14 +4,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestOplogGetKeyAndIndex(t *testing.T) {
 	doc := bson.D{
-		primitive.E{Key: "_id", Value: 3},
-		primitive.E{Key: "ns", Value: "db.c"},
+		bson.E{Key: "_id", Value: 3},
+		bson.E{Key: "ns", Value: "db.c"},
 	}
 	assert.Equal(t, 3, GetKey(doc, "_id"))
 	assert.Equal(t, "db.c", GetKey(doc, "ns"))
@@ -23,7 +22,7 @@ func TestOplogGetKeyAndIndex(t *testing.T) {
 }
 
 func TestOplogSetFiled(t *testing.T) {
-	doc := bson.D{primitive.E{Key: "x", Value: 1}}
+	doc := bson.D{bson.E{Key: "x", Value: 1}}
 	SetFiled(doc, "x", 5)
 	assert.Equal(t, 5, doc[0].Value)
 }

@@ -6,10 +6,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -28,7 +27,7 @@ func TestNativeDDLCommand(t *testing.T) {
 			{Key: "create", Value: "c"},
 			{Key: "idIndex", Value: bson.D{{Key: "v", Value: 2}, {Key: "key", Value: bson.D{{Key: "_id", Value: 1}}},
 				{Key: "name", Value: "_id_"}}},
-			{Key: "ui", Value: &primitive.Binary{Subtype: 4, Data: []byte("0123456789abcdef")}},
+			{Key: "ui", Value: &bson.Binary{Subtype: 4, Data: []byte("0123456789abcdef")}},
 			{Key: "$db", Value: "db"},
 		},
 	}}
@@ -101,11 +100,11 @@ func TestDocumentDBDDLReplayTakesEffect(t *testing.T) {
 
 	makeLog := func(obj bson.D) *oplog.PartialLog {
 		return &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-			Timestamp: primitive.Timestamp{T: 1, I: 1},
+			Timestamp: bson.Timestamp{T: 1, I: 1},
 			Operation: "c",
 			Namespace: db + ".$cmd",
 			Object:    obj,
-			UI:        &primitive.Binary{Subtype: 4, Data: []byte("0123456789abcdef")},
+			UI:        &bson.Binary{Subtype: 4, Data: []byte("0123456789abcdef")},
 		}}
 	}
 	collections := func(t *testing.T) []string {
@@ -131,7 +130,7 @@ func TestDocumentDBDDLReplayTakesEffect(t *testing.T) {
 			{Key: "create", Value: "c"},
 			{Key: "idIndex", Value: bson.D{{Key: "v", Value: 2},
 				{Key: "key", Value: bson.D{{Key: "_id", Value: 1}}}, {Key: "name", Value: "_id_"}}},
-			{Key: "ui", Value: &primitive.Binary{Subtype: 4, Data: []byte("0123456789abcdef")}},
+			{Key: "ui", Value: &bson.Binary{Subtype: 4, Data: []byte("0123456789abcdef")}},
 		}), conn.Client))
 		assert.Contains(t, collections(t), "c")
 	})

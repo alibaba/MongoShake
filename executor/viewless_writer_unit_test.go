@@ -6,14 +6,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/bsontype"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
+	"github.com/alibaba/MongoShake/v2/unit_test_common/mtest"
 )
 
 func seedViewlessMetaForTest(conn *utils.MongoCommunityConn, db, coll, typ string) {
@@ -63,7 +62,7 @@ func TestViewlessUnitCommandWriterRawMetadata(t *testing.T) {
 			found = true
 			rawVal, err := ev.Command.LookupErr("rawData")
 			require.NoError(mt, err)
-			assert.Equal(mt, bsontype.Boolean, rawVal.Type)
+			assert.Equal(mt, bson.TypeBoolean, rawVal.Type)
 			assert.True(mt, rawVal.Boolean())
 			gVal, err := ev.Command.LookupErr("g")
 			require.NoError(mt, err)

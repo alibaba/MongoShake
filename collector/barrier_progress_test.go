@@ -5,13 +5,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	"github.com/alibaba/MongoShake/v2/collector/ckpt"
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
 	"github.com/alibaba/MongoShake/v2/tunnel"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // #1051: a durable checkpoint ahead of the barrier target is not by itself proof
@@ -101,7 +100,7 @@ func TestBarrierSameTimestampTransferredCompletes(t *testing.T) {
 func TestWorkerPendingTracksOfferAndTransfer(t *testing.T) {
 	worker := &Worker{queue: make(chan []*oplog.GenericOplog, 4)}
 	require.True(t, worker.Idle())
-	batch := []*oplog.GenericOplog{{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{Timestamp: primitive.Timestamp{T: 100, I: 1}}}}}
+	batch := []*oplog.GenericOplog{{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{Timestamp: bson.Timestamp{T: 100, I: 1}}}}}
 	worker.Offer(batch)
 	require.False(t, worker.Idle())
 	require.Equal(t, int64(1), atomic.LoadInt64(&worker.pending))
@@ -118,7 +117,7 @@ func TestWorkerTransferReleasesPending(t *testing.T) {
 	worker := &Worker{syncer: syncer, queue: make(chan []*oplog.GenericOplog, 4)}
 	worker.writeController = &WriteController{worker: worker, tunnel: &tunnel.MockWriter{}}
 	batch := []*oplog.GenericOplog{{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-		Timestamp: primitive.Timestamp{T: 100, I: 1}, Operation: "i", Namespace: "test.documents",
+		Timestamp: bson.Timestamp{T: 100, I: 1}, Operation: "i", Namespace: "test.documents",
 		Object: bson.D{{Key: "_id", Value: 1}},
 	}}}}
 	worker.Offer(batch)
@@ -144,7 +143,7 @@ func TestCheckpointPendingZeroAckBlocks(t *testing.T) {
 // batch ts), protecting both the batch head and same-ts batches.
 func TestCheckpointPendingSameTimestampConservative(t *testing.T) {
 	syncer := newBarrierTestSyncer(t)
-	ack := utils.TimeStampToInt64(primitive.Timestamp{T: 100, I: 5})
+	ack := utils.TimeStampToInt64(bson.Timestamp{T: 100, I: 5})
 	w := &Worker{ack: ack, unack: ack, syncer: syncer}
 	atomic.StoreInt64(&w.pending, 1) // same-ts batch still pending
 	syncer.batcher = &Batcher{workerGroup: []*Worker{w}, txnPins: make(map[oplog.TxnID]*txnPin)}

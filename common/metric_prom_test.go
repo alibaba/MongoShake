@@ -1,11 +1,11 @@
 package utils
 
 import (
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 func TestPrometheusHandlerExposesMetrics(t *testing.T) {
@@ -30,9 +30,9 @@ func TestPrometheusHandlerExposesStatusAndLagMetrics(t *testing.T) {
 	defer metric.Close()
 
 	metric.SetReplStatus(FetchBad)
-	metric.SetLSN(TimeStampToInt64(primitive.Timestamp{T: 120, I: 1}))
-	metric.SetLSNACK(TimeStampToInt64(primitive.Timestamp{T: 111, I: 1}))
-	metric.SetLSNCheckpoint(TimeStampToInt64(primitive.Timestamp{T: 101, I: 1}))
+	metric.SetLSN(TimeStampToInt64(bson.Timestamp{T: 120, I: 1}))
+	metric.SetLSNACK(TimeStampToInt64(bson.Timestamp{T: 111, I: 1}))
+	metric.SetLSNCheckpoint(TimeStampToInt64(bson.Timestamp{T: 101, I: 1}))
 
 	request := httptest.NewRequest("GET", "/metrics", nil)
 	recorder := httptest.NewRecorder()

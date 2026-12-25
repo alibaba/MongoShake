@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -36,7 +36,7 @@ func generateWMessage(val, nr int) *WMessage {
 
 func parseJsonValue(input []byte) (interface{}, error) {
 	jsonParsedMap := make(map[string]interface{})
-	err := bson.UnmarshalExtJSON(input, true, &jsonParsedMap)
+	err := utils.UnmarshalExtJSON(input, true, &jsonParsedMap)
 	if err != nil {
 		return 0, err
 	}
@@ -178,7 +178,7 @@ func TestKafkaWriter(t *testing.T) {
 
 		data := <-unitTestWriteKafkaChan
 		jsonParsedMap := make(map[string]interface{})
-		err := bson.UnmarshalExtJSON(data, true, &jsonParsedMap)
+		err := utils.UnmarshalExtJSON(data, true, &jsonParsedMap)
 		assert.Equal(t, nil, err, "should be equal")
 		fmt.Println(jsonParsedMap)
 		output := jsonParsedMap["o"].(map[string]interface{})["$set"].(map[string]interface{})

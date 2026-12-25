@@ -1,11 +1,11 @@
 package collector
 
 import (
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
@@ -40,7 +40,7 @@ func TestPureFilterStreamAdvancesCheckpoint(t *testing.T) {
 		syncer.batcher.Fini()
 	})
 
-	noopTs := primitive.Timestamp{T: 100, I: 1}
+	noopTs := bson.Timestamp{T: 100, I: 1}
 	noop := &oplog.GenericOplog{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
 		Timestamp: noopTs, Operation: "n", Namespace: "test.documents",
 	}}}

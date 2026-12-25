@@ -5,7 +5,7 @@ import (
 
 	"github.com/alibaba/MongoShake/v2/oplog"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestLazyLegacyIndexFiltering(t *testing.T) {

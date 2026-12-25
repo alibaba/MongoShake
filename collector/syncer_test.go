@@ -7,8 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/collector/ckpt"
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
@@ -113,7 +112,7 @@ func TestDeserializer(t *testing.T) {
 		syncer.startDeserializer()
 
 		event1 := mockEvent("b", 1)
-		event1.WallTime = primitive.NewDateTimeFromTime(time.Unix(101, 0).UTC())
+		event1.WallTime = bson.NewDateTimeFromTime(time.Unix(101, 0).UTC())
 		data1, err := bson.Marshal(event1)
 		assert.Equal(t, nil, err, "should be equal")
 
@@ -222,7 +221,7 @@ func TestRecordLastFetchStatsUsesLatestOplogDelay(t *testing.T) {
 			SourceTime: firstTS,
 			Parsed: &oplog.PartialLog{
 				ParsedLog: oplog.ParsedLog{
-					Timestamp: primitive.Timestamp{T: uint32(firstTS.Unix()), I: 1},
+					Timestamp: bson.Timestamp{T: uint32(firstTS.Unix()), I: 1},
 				},
 			},
 		},
@@ -230,7 +229,7 @@ func TestRecordLastFetchStatsUsesLatestOplogDelay(t *testing.T) {
 			SourceTime: latestSourceTime,
 			Parsed: &oplog.PartialLog{
 				ParsedLog: oplog.ParsedLog{
-					Timestamp: primitive.Timestamp{T: uint32(latestTS.Unix()), I: 2},
+					Timestamp: bson.Timestamp{T: uint32(latestTS.Unix()), I: 2},
 				},
 			},
 		},
@@ -238,7 +237,7 @@ func TestRecordLastFetchStatsUsesLatestOplogDelay(t *testing.T) {
 
 	syncer.recordLastFetchStats(logs, now)
 
-	assert.Equal(t, primitive.Timestamp{T: uint32(latestTS.Unix()), I: 2}, syncer.LastFetchTs, "should be equal")
+	assert.Equal(t, bson.Timestamp{T: uint32(latestTS.Unix()), I: 2}, syncer.LastFetchTs, "should be equal")
 	assert.Equal(t, int64(3_000), atomic.LoadInt64(&syncer.replMetric.OplogGetDelay), "should be equal")
 }
 
@@ -255,7 +254,7 @@ func TestRecordLastFetchStatsFallsBackToTimestamp(t *testing.T) {
 		{
 			Parsed: &oplog.PartialLog{
 				ParsedLog: oplog.ParsedLog{
-					Timestamp: primitive.Timestamp{T: uint32(latestTS.Unix()), I: 9},
+					Timestamp: bson.Timestamp{T: uint32(latestTS.Unix()), I: 9},
 				},
 			},
 		},
@@ -263,7 +262,7 @@ func TestRecordLastFetchStatsFallsBackToTimestamp(t *testing.T) {
 
 	syncer.recordLastFetchStats(logs, now)
 
-	assert.Equal(t, primitive.Timestamp{T: uint32(latestTS.Unix()), I: 9}, syncer.LastFetchTs, "should be equal")
+	assert.Equal(t, bson.Timestamp{T: uint32(latestTS.Unix()), I: 9}, syncer.LastFetchTs, "should be equal")
 	assert.Equal(t, int64(9_000), atomic.LoadInt64(&syncer.replMetric.OplogGetDelay), "should be equal")
 }
 

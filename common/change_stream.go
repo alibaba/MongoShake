@@ -3,12 +3,12 @@ package utils
 import (
 	"context"
 	"fmt"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"sort"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -21,7 +21,7 @@ const (
 type ChangeStreamConn struct {
 	Client    *mongo.Client
 	CsHandler *mongo.ChangeStream
-	Ops       *options.ChangeStreamOptions
+	Ops       *options.ChangeStreamOptionsBuilder
 	ctx       context.Context
 	conn      *MongoCommunityConn
 }
@@ -47,7 +47,7 @@ func NewChangeStreamConn(src string,
 	if watchStartTime != nil {
 		if val, ok := watchStartTime.(int64); ok {
 			if (val >> 32) > 1 {
-				startTime := &primitive.Timestamp{
+				startTime := &bson.Timestamp{
 					T: uint32(val >> 32),
 					I: uint32(val & Int32max),
 				}
@@ -157,7 +157,15 @@ func (csc *ChangeStreamConn) ResumeToken() interface{} {
 	return out
 }
 
-func printCsOption(ops *options.ChangeStreamOptions) string {
+func printCsOption(builder *options.ChangeStreamOptionsBuilder) string {
+	// v2's options.ChangeStream() returns a builder that holds setters instead of
+	// the resolved struct, so replay them to read the values back. Every setter
+	// NewChangeStreamConn uses returns nil unconditionally (v2.10.1
+	// mongo/options/changestreamoptions.go), so there is no error to act on.
+	ops := &options.ChangeStreamOptions{}
+	for _, set := range builder.List() {
+		_ = set(ops)
+	}
 	var ret string
 	if ops.BatchSize != nil {
 		ret = fmt.Sprintf("%v BatchSize[%v]", ret, *ops.BatchSize)

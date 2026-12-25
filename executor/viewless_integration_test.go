@@ -12,10 +12,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -35,10 +34,10 @@ func itResetCache() {
 	ResetTimeseriesMetaCacheForTest()
 }
 
-func itLatestOplogTs(t *testing.T, conn *utils.MongoCommunityConn) primitive.Timestamp {
+func itLatestOplogTs(t *testing.T, conn *utils.MongoCommunityConn) bson.Timestamp {
 	t.Helper()
 	var out struct {
-		Ts primitive.Timestamp `bson:"ts"`
+		Ts bson.Timestamp `bson:"ts"`
 	}
 	err := conn.Client.Database("local").Collection("oplog.rs").
 		FindOne(context.Background(), bson.D{}, options.FindOne().SetSort(bson.D{{Key: "$natural", Value: -1}})).
@@ -47,7 +46,7 @@ func itLatestOplogTs(t *testing.T, conn *utils.MongoCommunityConn) primitive.Tim
 	return out.Ts
 }
 
-func itFindOplogs(t *testing.T, conn *utils.MongoCommunityConn, db string, after primitive.Timestamp) []*oplog.PartialLog {
+func itFindOplogs(t *testing.T, conn *utils.MongoCommunityConn, db string, after bson.Timestamp) []*oplog.PartialLog {
 	t.Helper()
 	ctx := context.Background()
 	cur, err := conn.Client.Database("local").Collection("oplog.rs").Find(ctx,
@@ -105,7 +104,7 @@ func itRawFindAll(t *testing.T, conn *utils.MongoCommunityConn, db, coll string)
 		{Key: "filter", Value: bson.D{}},
 		{Key: "rawData", Value: true},
 		{Key: "sort", Value: bson.D{{Key: "_id", Value: 1}}},
-	}).DecodeBytes()
+	}).Raw()
 	mustNoErr(t, err, "rawData find %s.%s", db, coll)
 	cur, ok := res.Lookup("cursor").DocumentOK()
 	mustTrue(t, ok)
@@ -722,7 +721,7 @@ func TestViewlessIntegrationRawUpdateOnInsertDuplicatePropagates(t *testing.T) {
 	mustNoErr(t, err)
 	rawDocs := itRawFindAll(t, conn, db, "ts")
 	mustNotEmpty(t, rawDocs)
-	var sourceTs primitive.Timestamp
+	var sourceTs bson.Timestamp
 	for _, pl := range itFindOplogs(t, conn, db, start) {
 		if pl.Operation == "i" && pl.Namespace == db+".ts" {
 			sourceTs = pl.Timestamp

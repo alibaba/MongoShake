@@ -5,8 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/oplog"
 )
@@ -25,9 +24,9 @@ func TestCalculateSignatureTypes(t *testing.T) {
 	assert.Equal(t, float64('a'), calculateSignature("a"))
 	assert.Equal(t, 31.0*float64('a')+float64('b'), calculateSignature("ab"))
 	assert.Equal(t, calculateSignature("ab"), calculateSignature([]byte("ab")))
-	assert.Equal(t, calculateSignature("ab"), calculateSignature(primitive.Binary{Data: []byte("ab")}))
+	assert.Equal(t, calculateSignature("ab"), calculateSignature(bson.Binary{Data: []byte("ab")}))
 
-	assert.Equal(t, float64(int64(100)<<32+int64(2)), calculateSignature(primitive.Timestamp{T: 100, I: 2}))
+	assert.Equal(t, float64(int64(100)<<32+int64(2)), calculateSignature(bson.Timestamp{T: 100, I: 2}))
 
 	// containers recurse over keys and values
 	assert.Equal(t, calculateSignature("k")+calculateSignature(float64(1)),
@@ -195,16 +194,16 @@ func TestBarrierMatrixSplit(t *testing.T) {
 func TestCalculateSignatureUsesTimestampSeconds(t *testing.T) {
 	// 5<<32 + 7 = 21474836487, 6<<32 + 7 = 25769803783. Before the fix both
 	// inputs returned 7.
-	require.Equal(t, 21474836487.0, calculateSignature(primitive.Timestamp{T: 5, I: 7}),
+	require.Equal(t, 21474836487.0, calculateSignature(bson.Timestamp{T: 5, I: 7}),
 		"the seconds component must reach the signature")
 
 	require.NotEqual(t,
-		calculateSignature(primitive.Timestamp{T: 5, I: 7}),
-		calculateSignature(primitive.Timestamp{T: 6, I: 7}),
+		calculateSignature(bson.Timestamp{T: 5, I: 7}),
+		calculateSignature(bson.Timestamp{T: 6, I: 7}),
 		"timestamps one second apart with the same increment must not share a signature")
 
 	require.NotEqual(t,
-		calculateSignature(primitive.Timestamp{T: 5, I: 7}),
-		calculateSignature(primitive.Timestamp{T: 5, I: 8}),
+		calculateSignature(bson.Timestamp{T: 5, I: 7}),
+		calculateSignature(bson.Timestamp{T: 5, I: 8}),
 		"the increment must still contribute while the combined value is exactly representable")
 }

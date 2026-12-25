@@ -7,9 +7,8 @@ import (
 	"strings"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -125,9 +124,9 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 		}
 		command = append(command, log.Object[0]) // createIndexes
 		if len(indexes) != 0 {
-			command = append(command, primitive.E{Key: "indexes", Value: indexes})
+			command = append(command, bson.E{Key: "indexes", Value: indexes})
 		} else {
-			command = append(command, primitive.E{
+			command = append(command, bson.E{
 				Key: "indexes",
 				Value: []bson.D{ // only has 1 bson.D
 					innerBsonD,
@@ -210,13 +209,13 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 		}
 
 		var command bson.D
-		command = append(command, primitive.E{
+		command = append(command, bson.E{
 			Key:   "createIndexes",
 			Value: collName,
 		})
 		for _, ele := range log.Object {
 			if ele.Key == "indexes" {
-				command = append(command, primitive.E{
+				command = append(command, bson.E{
 					Key:   "indexes",
 					Value: ele.Value,
 				})
@@ -375,7 +374,7 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 		log.Object = rec // reset log.Object
 
 		var store bson.D
-		store = append(store, primitive.E{
+		store = append(store, bson.E{
 			Key: "applyOps",
 			Value: []bson.D{
 				log.Dump(nil, true),
