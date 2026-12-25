@@ -89,15 +89,42 @@ func nativeDDLCommand(log *oplog.PartialLog) bson.D {
 		// field only meaningful to the server that wrote it. A target that does
 		// not accept the field rejects the whole command as an unknown field,
 		// which stalls every later operation on the same replay worker.
-		if ele.Key == "stayTemp" {
-			if value, ok := ele.Value.(bool); ok && !value {
-				continue
-			}
+		if isRenameStayTempFalse(log, ele) {
+			continue
 		}
 		cmd = append(cmd, ele)
 	}
 	if len(cmd) > 0 {
 		cmd[0].Key = nativeDDLName(cmd[0].Key)
+	}
+	return cmd
+}
+
+// isRenameStayTempFalse reports a renameCollection oplog entry's stayTemp: false,
+// the value the source records for every ordinary rename. A true value is a real
+// temp-collection rename and is kept for the target to handle.
+func isRenameStayTempFalse(log *oplog.PartialLog, ele primitive.E) bool {
+	if ele.Key != "stayTemp" {
+		return false
+	}
+	if log == nil || oplog.GetKey(log.Object, "renameCollection") == nil {
+		return false
+	}
+	value, ok := ele.Value.(bool)
+	return ok && !value
+}
+
+// withoutRenameStayTempFalse drops the source-only stayTemp: false argument from a
+// renameCollection command. A true value is a real temp-collection rename and is
+// passed through for the target to handle.
+func withoutRenameStayTempFalse(cmd bson.D) bson.D {
+	for _, ele := range cmd {
+		if ele.Key != "stayTemp" {
+			continue
+		}
+		if value, ok := ele.Value.(bool); ok && !value {
+			return oplog.RemoveFiled(cmd, "stayTemp")
+		}
 	}
 	return cmd
 }
@@ -279,6 +306,11 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 		tmpCmd := log.Object
 		if log.Object != nil && oplog.GetKey(log.Object, "dropTarget") != nil {
 			oplog.SetFiled(tmpCmd, "dropTarget", true)
+		}
+		if conf.Options.IsDocumentDBTarget() {
+			// Targets without the field reject the whole command as an unknown
+			// field, and the worker then retries it forever.
+			tmpCmd = withoutRenameStayTempFalse(tmpCmd)
 		}
 		err = client.Database("admin").RunCommand(nil, withWriteConcern(tmpCmd)).Err()
 	case "create":

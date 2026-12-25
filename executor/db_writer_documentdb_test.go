@@ -76,6 +76,34 @@ func TestNativeDDLCommandLegacyDropIndexNames(t *testing.T) {
 	}
 }
 
+// The renameCollection arm of RunCommand sends the command straight to admin
+// instead of going through nativeDDLCommand, so it strips the source-only
+// argument itself for a target that does not accept it.
+func TestWithoutRenameStayTempFalse(t *testing.T) {
+	assert.Equal(t, bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "dropTarget", Value: true},
+	}, withoutRenameStayTempFalse(bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "stayTemp", Value: false},
+		{Key: "dropTarget", Value: true},
+	}))
+	assert.Equal(t, bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "stayTemp", Value: true},
+	}, withoutRenameStayTempFalse(bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "stayTemp", Value: true},
+	}), "a real temp-collection rename must keep the field")
+	assert.Equal(t, bson.D{
+		{Key: "drop", Value: "app.orders"},
+	}, withoutRenameStayTempFalse(bson.D{{Key: "drop", Value: "app.orders"}}))
+}
+
 // A source oplog records renameCollection with stayTemp: false. Targets that do
 // not implement the field reject the whole command as an unknown field, which
 // stalls the replay worker and every later operation behind it.
