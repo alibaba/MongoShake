@@ -76,6 +76,43 @@ func TestNativeDDLCommandLegacyDropIndexNames(t *testing.T) {
 	}
 }
 
+// A source oplog records renameCollection with stayTemp: false. Targets that do
+// not implement the field reject the whole command as an unknown field, which
+// stalls the replay worker and every later operation behind it.
+func TestNativeDDLCommandDropsRenameStayTempFalse(t *testing.T) {
+	log := &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
+		Operation: "c",
+		Namespace: "app.$cmd",
+		Object: bson.D{
+			{Key: "renameCollection", Value: "app.orders"},
+			{Key: "to", Value: "app.orders2"},
+			{Key: "stayTemp", Value: false},
+			{Key: "dropTarget", Value: true},
+		},
+	}}
+
+	assert.Equal(t, bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "dropTarget", Value: true},
+	}, nativeDDLCommand(log))
+
+	kept := &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
+		Operation: "c",
+		Namespace: "app.$cmd",
+		Object: bson.D{
+			{Key: "renameCollection", Value: "app.orders"},
+			{Key: "to", Value: "app.orders2"},
+			{Key: "stayTemp", Value: true},
+		},
+	}}
+	assert.Equal(t, bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "stayTemp", Value: true},
+	}, nativeDDLCommand(kept), "a real temp-collection rename must keep the field")
+}
+
 // TestDocumentDBDDLReplayTakesEffect replays DDL through the native-command path
 // against a real server. DocumentDB has no applyOps, so the translated command has
 // to be equivalent, not merely accepted: each subtest asserts the effect on the

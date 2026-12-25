@@ -85,6 +85,15 @@ func nativeDDLCommand(log *oplog.PartialLog) bson.D {
 		if utils.ApplyOpsFilter(ele.Key) {
 			continue
 		}
+		// The source oplog records renameCollection with stayTemp: false, a
+		// field only meaningful to the server that wrote it. A target that does
+		// not accept the field rejects the whole command as an unknown field,
+		// which stalls every later operation on the same replay worker.
+		if ele.Key == "stayTemp" {
+			if value, ok := ele.Value.(bool); ok && !value {
+				continue
+			}
+		}
 		cmd = append(cmd, ele)
 	}
 	if len(cmd) > 0 {
