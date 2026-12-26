@@ -562,8 +562,25 @@ func (c v2Converter) convertDiff(prefixField string, obj bson.D) (interface{}, e
 	return result, err
 }
 
+// modifiers converts a $v:2 diff into update operators. Several sections can
+// map to the same operator (both i and u become $set, for example), and the
+// update document must carry each operator once: repeated keys are ambiguous in
+// a command document and targets that validate the command body reject them.
+// Sections that share an operator are folded into one document in first-seen
+// order.
 func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
 	var result bson.D
+	addModifier := func(op string, fields bson.D) {
+		for i := range result {
+			if result[i].Key == op {
+				result[i].Value = append(result[i].Value.(bson.D), fields...)
+				return
+			}
+		}
+		// Copy the section: with no prefix it shares the caller's diff slice,
+		// and later folds must not append into that backing array.
+		result = append(result, primitive.E{Key: op, Value: append(bson.D{}, fields...)})
+	}
 
 	for _, ele := range obj {
 		if ele.Key == "d" || ele.Key == "i" || ele.Key == "u" {
@@ -576,9 +593,11 @@ func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
 			if ele.Key == "d" {
 				op = "$unset"
 			}
-			result = append(result, primitive.E{
-				Key:   op,
-				Value: combinePrefixField(prefixField, ele.Value)})
+			fields, ok := combinePrefixField(prefixField, ele.Value).(bson.D)
+			if !ok {
+				return nil, fmt.Errorf("expected document for diff %q, got %T", ele.Key, ele.Value)
+			}
+			addModifier(op, fields)
 
 		} else if name, ok := strings.CutPrefix(ele.Key, "s"); ok {
 			// During overlap a dotted modifier could create a numeric key
@@ -598,16 +617,19 @@ func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
 			if err != nil {
 				return nil, err
 			}
-			result = append(result, changes...)
+			for _, change := range changes {
+				fields, ok := change.Value.(bson.D)
+				if !ok {
+					return nil, fmt.Errorf("expected document for operator %q, got %T", change.Key, change.Value)
+				}
+				addModifier(change.Key, fields)
+			}
 
 		} else if len(ele.Key) > 1 && ele.Key[0] == 'u' {
-			result = append(result, primitive.E{
-				Key: "$set",
-				Value: bson.D{
-					primitive.E{
-						Key:   prefixField + "." + ele.Key[1:],
-						Value: ele.Value,
-					},
+			addModifier("$set", bson.D{
+				primitive.E{
+					Key:   prefixField + "." + ele.Key[1:],
+					Value: ele.Value,
 				},
 			})
 

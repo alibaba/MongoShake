@@ -93,6 +93,33 @@ func nativeDDLCommand(log *oplog.PartialLog) bson.D {
 	return cmd
 }
 
+// renameCollectionCommand builds the command replayed for a renameCollection
+// oplog. The source records dropTarget as a uuid while the command expects a
+// boolean. Ordinary renames also record stayTemp: false, which targets that
+// reject unknown command fields refuse; a DocumentDB target therefore receives
+// the command without it. stayTemp: true is a real temporary-collection rename
+// and is kept.
+func renameCollectionCommand(log *oplog.PartialLog) bson.D {
+	cmd := log.Object
+	if log.Object != nil && oplog.GetKey(log.Object, "dropTarget") != nil {
+		oplog.SetFiled(cmd, "dropTarget", true)
+	}
+	if !conf.Options.IsDocumentDBTarget() {
+		return cmd
+	}
+	for i, ele := range cmd {
+		if ele.Key == "stayTemp" {
+			if stayTemp, ok := ele.Value.(bool); ok && !stayTemp {
+				out := make(bson.D, 0, len(cmd)-1)
+				out = append(out, cmd[:i]...)
+				return append(out, cmd[i+1:]...)
+			}
+			return cmd
+		}
+	}
+	return cmd
+}
+
 func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo.Client) error {
 	defer l.Logger.Debugf("RunCommand run DDL: %v", log.Dump(nil, true))
 	dbHandler := client.Database(database)
@@ -264,14 +291,7 @@ func RunCommand(database, operation string, log *oplog.PartialLog, client *mongo
 	case "dropDatabase":
 		err = dbHandler.Drop(nil)
 	case "renameCollection":
-		// handle '"dropTarget": UUID("52c1c147-2408-4d96-9d0f-889a759ab079")' in object,
-		// change to {dropTarget: true} as described in:
-		// https://www.mongodb.com/docs/v5.0/reference/method/db.collection.renameCollection/
-		tmpCmd := log.Object
-		if log.Object != nil && oplog.GetKey(log.Object, "dropTarget") != nil {
-			oplog.SetFiled(tmpCmd, "dropTarget", true)
-		}
-		err = client.Database("admin").RunCommand(nil, withWriteConcern(tmpCmd)).Err()
+		err = client.Database("admin").RunCommand(nil, withWriteConcern(renameCollectionCommand(log))).Err()
 	case "create":
 		if oplog.GetKey(log.Object, "autoIndexId") != nil &&
 			oplog.GetKey(log.Object, "idIndex") != nil {

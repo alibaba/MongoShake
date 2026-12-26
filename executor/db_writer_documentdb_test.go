@@ -76,6 +76,64 @@ func TestNativeDDLCommandLegacyDropIndexNames(t *testing.T) {
 	}
 }
 
+// TestRenameCollectionCommand covers the renameCollection command body sent to
+// the target. The source records dropTarget as a uuid and ordinary renames carry
+// stayTemp: false. A target that rejects unknown command fields refuses that
+// field, so a DocumentDB target receives the command without it; stayTemp: true
+// is a real temporary-collection rename and is kept.
+func TestRenameCollectionCommand(t *testing.T) {
+	origin := conf.Options
+	defer func() { conf.Options = origin }()
+	setDocumentDBTarget := func(enabled bool) {
+		if enabled {
+			conf.Options.SpecialTargetDBFlag = utils.VarSpecialTargetDBFlagDocumentDB
+		} else {
+			conf.Options.SpecialTargetDBFlag = ""
+		}
+	}
+	renameLog := func(obj bson.D) *oplog.PartialLog {
+		return &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
+			Operation: "c",
+			Namespace: "app.$cmd",
+			Object:    obj,
+		}}
+	}
+
+	setDocumentDBTarget(true)
+	assert.Equal(t, bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "dropTarget", Value: true},
+	}, renameCollectionCommand(renameLog(bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "stayTemp", Value: false},
+		{Key: "dropTarget", Value: "52c1c147-2408-4d96-9d0f-889a759ab079"},
+	})), "DocumentDB target must not receive stayTemp: false")
+
+	setDocumentDBTarget(false)
+	assert.Equal(t, bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "stayTemp", Value: false},
+	}, renameCollectionCommand(renameLog(bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "stayTemp", Value: false},
+	})), "a MongoDB target keeps the source command as recorded")
+
+	setDocumentDBTarget(true)
+	assert.Equal(t, bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "stayTemp", Value: true},
+	}, renameCollectionCommand(renameLog(bson.D{
+		{Key: "renameCollection", Value: "app.orders"},
+		{Key: "to", Value: "app.orders2"},
+		{Key: "stayTemp", Value: true},
+	})), "a real temp-collection rename must keep stayTemp: true")
+}
+
 // TestDocumentDBDDLReplayTakesEffect replays DDL through the native-command path
 // against a real server. DocumentDB has no applyOps, so the translated command has
 // to be equivalent, not merely accepted: each subtest asserts the effect on the
@@ -215,5 +273,19 @@ func TestDocumentDBDDLReplayTakesEffect(t *testing.T) {
 			{Key: "drop", Value: "c"},
 		}), conn.Client))
 		assert.NotContains(t, collections(t), "c")
+	})
+
+	t.Run("renameCollection", func(t *testing.T) {
+		require.NoError(t, RunCommand(db, "create", makeLog(bson.D{
+			{Key: "create", Value: "r"},
+		}), conn.Client))
+		require.NoError(t, RunCommand(db, "renameCollection", makeLog(bson.D{
+			{Key: "renameCollection", Value: db + ".r"},
+			{Key: "to", Value: db + ".r2"},
+			{Key: "stayTemp", Value: false},
+			{Key: "dropTarget", Value: "52c1c147-2408-4d96-9d0f-889a759ab079"},
+		}), conn.Client))
+		assert.Contains(t, collections(t), "r2")
+		assert.NotContains(t, collections(t), "r")
 	})
 }
