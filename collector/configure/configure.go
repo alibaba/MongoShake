@@ -1,6 +1,9 @@
 package conf
 
 import (
+	"sort"
+	"strings"
+
 	"github.com/getlantern/deepcopy"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -153,8 +156,9 @@ func (configuration *Configuration) IsShardCluster() bool {
 
 // CheckpointStorageRootCAFile returns the CA bundle matching the endpoint
 // checkpoint.storage.url actually points at. A configured checkpoint CA always
-// wins. When the checkpoint URL points at a source URL (explicitly or because
-// SanitizeOptions defaulted it), the source CA applies instead.
+// wins. When the checkpoint URL points at a source endpoint (explicitly, with
+// extra connection options, or because SanitizeOptions defaulted it), the
+// source CA applies instead.
 func (configuration *Configuration) CheckpointStorageRootCAFile() string {
 	if configuration.CheckpointStorageUrlMongoSslRootCaFile != "" {
 		return configuration.CheckpointStorageUrlMongoSslRootCaFile
@@ -169,15 +173,62 @@ func (configuration *Configuration) checkpointStorageUrlIsSource() bool {
 	if configuration.CheckpointStorageUrl == "" {
 		return false
 	}
-	if configuration.MongoSUrl != "" && configuration.CheckpointStorageUrl == configuration.MongoSUrl {
+	if configuration.MongoSUrl != "" && sameMongoEndpoint(configuration.CheckpointStorageUrl, configuration.MongoSUrl) {
 		return true
 	}
 	for _, url := range configuration.MongoUrls {
-		if configuration.CheckpointStorageUrl == url {
+		if sameMongoEndpoint(configuration.CheckpointStorageUrl, url) {
 			return true
 		}
 	}
 	return false
+}
+
+func sameMongoEndpoint(a, b string) bool {
+	if a == b {
+		return true
+	}
+	aHosts, aOK := mongoEndpointHosts(a)
+	bHosts, bOK := mongoEndpointHosts(b)
+	if !aOK || !bOK || len(aHosts) != len(bHosts) {
+		return false
+	}
+	for i := range aHosts {
+		if aHosts[i] != bHosts[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// mongoEndpointHosts extracts the normalized host set from a MongoDB URI.
+// Credentials, database path and query options such as appName do not change
+// which server endpoint the URI addresses.
+func mongoEndpointHosts(raw string) ([]string, bool) {
+	schemeEnd := strings.Index(raw, "://")
+	if schemeEnd < 0 {
+		return nil, false
+	}
+	rest := raw[schemeEnd+3:]
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+		rest = rest[:end]
+	}
+	if at := strings.LastIndex(rest, "@"); at >= 0 {
+		rest = rest[at+1:]
+	}
+	if rest == "" {
+		return nil, false
+	}
+	hosts := strings.Split(rest, ",")
+	for i, host := range hosts {
+		host = strings.ToLower(strings.TrimSpace(host))
+		if host == "" {
+			return nil, false
+		}
+		hosts[i] = host
+	}
+	sort.Strings(hosts)
+	return hosts, true
 }
 
 // IsDocumentDBTarget reports whether the destination is Amazon DocumentDB rather

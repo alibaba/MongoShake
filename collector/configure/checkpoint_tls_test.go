@@ -39,6 +39,36 @@ func TestCheckpointStorageRootCAFile(t *testing.T) {
 			expected: "/ca/source.pem",
 		},
 		{
+			name: "explicit checkpoint URL matching source host set with extra options uses source CA",
+			config: Configuration{
+				MongoUrls:                              []string{"mongodb://source-a:27017/?replicaSet=rs"},
+				CheckpointStorageUrl:                   "mongodb://other-user:other-pass@source-a:27017/?replicaSet=rs&appName=ckpt",
+				MongoSslRootCaFile:                     "/ca/source.pem",
+				CheckpointStorageUrlMongoSslRootCaFile: "",
+			},
+			expected: "/ca/source.pem",
+		},
+		{
+			name: "explicit checkpoint URL with different host does not inherit source CA",
+			config: Configuration{
+				MongoUrls:                              []string{"mongodb://source-a:27017/?replicaSet=rs"},
+				CheckpointStorageUrl:                   "mongodb://checkpoint-b:27017/?replicaSet=rs&appName=ckpt",
+				MongoSslRootCaFile:                     "/ca/source.pem",
+				CheckpointStorageUrlMongoSslRootCaFile: "",
+			},
+			expected: "",
+		},
+		{
+			name: "explicit checkpoint URL with different port does not inherit source CA",
+			config: Configuration{
+				MongoUrls:                              []string{"mongodb://source-a:27017/?replicaSet=rs"},
+				CheckpointStorageUrl:                   "mongodb://source-a:27018/?replicaSet=rs&appName=ckpt",
+				MongoSslRootCaFile:                     "/ca/source.pem",
+				CheckpointStorageUrlMongoSslRootCaFile: "",
+			},
+			expected: "",
+		},
+		{
 			name: "explicit checkpoint URL matching mongo_s_url uses source CA",
 			config: Configuration{
 				MongoSUrl:                              "mongodb://mongos-a",
