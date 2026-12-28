@@ -130,7 +130,7 @@ func (coordinator *ReplicationCoordinator) sanitizeMongoDB() error {
 	checkpointStorageUrl := conf.Options.CheckpointStorageUrl
 	if conn, err = utils.NewMongoCommunityConn(checkpointStorageUrl, utils.VarMongoConnectModePrimary, true,
 		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault,
-		conf.Options.CheckpointStorageUrlMongoSslRootCaFile); conn == nil || !conn.IsGood() || err != nil {
+		conf.Options.CheckpointStorageRootCAFile()); conn == nil || !conn.IsGood() || err != nil {
 		if conn != nil {
 			conn.Close()
 		}

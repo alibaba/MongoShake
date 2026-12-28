@@ -57,6 +57,50 @@ func TestBlockMongoUrlPassword(t *testing.T) {
 	}
 }
 
+func TestBlockMongoUrlPasswordMasksClientKeyPassword(t *testing.T) {
+	cases := []struct {
+		input    string
+		expected string
+	}{
+		{
+			input:    "mongodb://host:27017/?tlsCertificateKeyFilePassword=topsecret&appName=ckpt",
+			expected: "mongodb://host:27017/?tlsCertificateKeyFilePassword=***&appName=ckpt",
+		},
+		{
+			input:    "mongodb://host:27017/?sslClientCertificateKeyPassword=aliassecret",
+			expected: "mongodb://host:27017/?sslClientCertificateKeyPassword=***",
+		},
+		{
+			input:    "mongodb://host:27017/?appName=src&TLSCertificateKeyFilePassword=case-secret",
+			expected: "mongodb://host:27017/?appName=src&TLSCertificateKeyFilePassword=***",
+		},
+		{
+			input:    "mongodb://host:27017/?tlsCertificateKeyFilePassword=first;sslClientCertificateKeyPassword=second",
+			expected: "mongodb://host:27017/?tlsCertificateKeyFilePassword=***;sslClientCertificateKeyPassword=***",
+		},
+		{
+			input:    "mongodb://user:pass@host:27017/?tlsCertificateKeyFilePassword=key-secret",
+			expected: "mongodb://user:***@host:27017/?tlsCertificateKeyFilePassword=***",
+		},
+		{
+			input:    "mongodb://host:27017/?tlsCertificateKeyFilePassword=",
+			expected: "mongodb://host:27017/?tlsCertificateKeyFilePassword=",
+		},
+		{
+			input:    "mongodb://host:27017/?tlsCertificateKeyFile%50assword=encoded-key-secret&appName=ckpt",
+			expected: "mongodb://host:27017/?tlsCertificateKeyFile%50assword=***&appName=ckpt",
+		},
+		{
+			input:    "mongodb://host:27017/?sslClientCertificateKeyPassword=key-secret#suffix&appName=ckpt",
+			expected: "mongodb://host:27017/?sslClientCertificateKeyPassword=***&appName=ckpt",
+		},
+	}
+
+	for _, tc := range cases {
+		assert.Equal(t, tc.expected, BlockMongoUrlPassword(tc.input, "***"), tc.input)
+	}
+}
+
 func TestMongoConn(t *testing.T) {
 	var nr int
 	{

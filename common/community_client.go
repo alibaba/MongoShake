@@ -174,35 +174,31 @@ func (conn *MongoCommunityConn) observeTopology(e *event.TopologyDescriptionChan
 	}
 }
 
+func applyTLSRootCA(clientOps *options.ClientOptions, sslRootFile string) error {
+	if sslRootFile == "" {
+		return nil
+	}
+	tlsConfig, err := MergeTLSConfigWithRootCA(clientOps.TLSConfig, sslRootFile)
+	if err != nil {
+		return fmt.Errorf("load rootCaFile[%v] failed: %v", sslRootFile, err)
+	}
+	clientOps.SetTLSConfig(tlsConfig)
+	return nil
+}
+
 func NewMongoCommunityConn(url string, connectMode string, timeout bool, readConcern,
 	writeConcern string, sslRootFile string) (*MongoCommunityConn, error) {
 	return newMongoCommunityConnWithMonitor(url, connectMode, timeout, readConcern, writeConcern, sslRootFile, nil)
 }
 
-func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bool, readConcern,
-	writeConcern string, sslRootFile string, monitor *event.CommandMonitor) (*MongoCommunityConn, error) {
-
-	// URL encoding at first
-	encodedURL, err := EncodeMongoURI(url)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encode MongoDB URL: %v", err)
-	}
-
-	safeTarget := safeMongoTargetFor(encodedURL, url)
+func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readConcern,
+	writeConcern, sslRootFile string, monitor *event.CommandMonitor) (*options.ClientOptions, error) {
 	clientOps := options.Client().ApplyURI(encodedURL)
 	clientOps.SetMonitor(monitor)
-	conn := &MongoCommunityConn{URL: url}
-	clientOps.SetServerMonitor(&event.ServerMonitor{TopologyDescriptionChanged: conn.observeTopology})
-	//clientOps := options.Client().ApplyURI(url)
 
 	// tls tlsInsecure + tlsCaFile
-	if sslRootFile != "" {
-		tlsConfig, err := NewChainVerifyingTLSConfig(sslRootFile)
-		if err != nil {
-			return nil, fmt.Errorf("load rootCaFile[%v] failed: %v", sslRootFile, err)
-		}
-
-		clientOps.SetTLSConfig(tlsConfig)
+	if err := applyTLSRootCA(clientOps, sslRootFile); err != nil {
+		return nil, err
 	}
 
 	// read concern
@@ -241,6 +237,28 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 	} else {
 		clientOps.SetConnectTimeout(20 * time.Minute)
 	}
+
+	return clientOps, nil
+}
+
+func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bool, readConcern,
+	writeConcern string, sslRootFile string, monitor *event.CommandMonitor) (*MongoCommunityConn, error) {
+
+	// URL encoding at first
+	encodedURL, err := EncodeMongoURI(url)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode MongoDB URL: %v", err)
+	}
+
+	safeTarget := safeMongoTargetFor(encodedURL, url)
+	clientOps, err := buildMongoClientOptions(encodedURL, connectMode, timeout, readConcern,
+		writeConcern, sslRootFile, monitor)
+	if err != nil {
+		return nil, err
+	}
+	conn := &MongoCommunityConn{URL: url}
+	clientOps.SetServerMonitor(&event.ServerMonitor{TopologyDescriptionChanged: conn.observeTopology})
+	//clientOps := options.Client().ApplyURI(url)
 
 	//clientOps.SetMaxConnIdleTime(1 * time.Hour)
 

@@ -208,6 +208,19 @@ func competeMasterCtx(ctx context.Context, coll *mongo.Collection) bool {
 	return false
 }
 
+func buildQuorumClientOptions(encoded string) (*options.ClientOptions, error) {
+	opts := options.Client().ApplyURI(encoded).SetReadPreference(readpref.Primary()).
+		SetConnectTimeout(20 * time.Minute)
+	if rootCAFile := conf.Options.CheckpointStorageRootCAFile(); rootCAFile != "" {
+		tlsCfg, err := utils.MergeTLSConfigWithRootCA(opts.TLSConfig, rootCAFile)
+		if err != nil {
+			return nil, err
+		}
+		opts.SetTLSConfig(tlsCfg)
+	}
+	return opts, nil
+}
+
 // makeSessionWithContext builds a primary session whose connect and ping honor
 // ctx, so cancellation during connection init is bounded (#1052 O1=a contract 1).
 func makeSessionWithContext(ctx context.Context, uri string) (*utils.MongoCommunityConn, error) {
@@ -215,14 +228,9 @@ func makeSessionWithContext(ctx context.Context, uri string) (*utils.MongoCommun
 	if err != nil {
 		return nil, err
 	}
-	opts := options.Client().ApplyURI(encoded).SetReadPreference(readpref.Primary()).
-		SetConnectTimeout(20 * time.Minute)
-	if conf.Options.MongoSslRootCaFile != "" {
-		tlsCfg, err := utils.NewChainVerifyingTLSConfig(conf.Options.MongoSslRootCaFile)
-		if err != nil {
-			return nil, err
-		}
-		opts.SetTLSConfig(tlsCfg)
+	opts, err := buildQuorumClientOptions(encoded)
+	if err != nil {
+		return nil, err
 	}
 	client, err := mongo.NewClient(opts)
 	if err != nil {

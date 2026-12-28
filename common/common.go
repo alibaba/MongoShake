@@ -3,6 +3,7 @@ package utils
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -248,10 +249,13 @@ func isValidMongoPort(port string) bool {
 	return err == nil && n >= 1 && n <= 65535
 }
 
-// BlockMongoUrlPassword block password in two kinds of mongo_urls:
-// 1) "mongodb://username:password@address"
-// 2) "username:password@address"
+// BlockMongoUrlPassword masks the userinfo password and private-key password
+// query options in MongoDB URIs.
 func BlockMongoUrlPassword(url, replace string) string {
+	return blockMongoUrlQuerySecrets(blockMongoUrlUserPassword(url, replace), replace)
+}
+
+func blockMongoUrlUserPassword(url, replace string) string {
 	colon := strings.Index(url, ":")
 	if colon == -1 || colon == len(url)-1 {
 		return url
@@ -283,6 +287,47 @@ func BlockMongoUrlPassword(url, replace string) string {
 		}
 	}
 	return string(newUrl)
+}
+
+func blockMongoUrlQuerySecrets(url, replace string) string {
+	queryStart := strings.Index(url, "?")
+	if queryStart == -1 || queryStart == len(url)-1 {
+		return url
+	}
+	head := url[:queryStart+1]
+	query := url[queryStart+1:]
+
+	var b strings.Builder
+	b.WriteString(head)
+	for i := 0; i < len(query); {
+		j := i
+		for j < len(query) && query[j] != '&' && query[j] != ';' {
+			j++
+		}
+		b.WriteString(blockMongoUrlQuerySegment(query[i:j], replace))
+		if j < len(query) {
+			b.WriteByte(query[j])
+			j++
+		}
+		i = j
+	}
+	return b.String()
+}
+
+func blockMongoUrlQuerySegment(segment, replace string) string {
+	key, value, ok := strings.Cut(segment, "=")
+	if !ok || value == "" {
+		return segment
+	}
+	decodedKey, err := url.QueryUnescape(key)
+	if err != nil {
+		return segment
+	}
+	switch strings.ToLower(decodedKey) {
+	case "tlscertificatekeyfilepassword", "sslclientcertificatekeypassword":
+		return key + "=" + replace
+	}
+	return segment
 }
 func DuplicateKey(err error) bool {
 	return mongo.IsDuplicateKeyError(err)
