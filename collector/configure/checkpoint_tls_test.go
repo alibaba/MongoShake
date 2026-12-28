@@ -49,6 +49,26 @@ func TestCheckpointStorageRootCAFile(t *testing.T) {
 			expected: "/ca/source.pem",
 		},
 		{
+			name: "explicit checkpoint URL matching source default port uses source CA",
+			config: Configuration{
+				MongoUrls:                              []string{"mongodb://source-a/?replicaSet=rs"},
+				CheckpointStorageUrl:                   "mongodb://source-a:27017/?replicaSet=rs&appName=ckpt",
+				MongoSslRootCaFile:                     "/ca/source.pem",
+				CheckpointStorageUrlMongoSslRootCaFile: "",
+			},
+			expected: "/ca/source.pem",
+		},
+		{
+			name: "unescaped hash in legacy password still keeps distinct hosts apart",
+			config: Configuration{
+				MongoUrls:                              []string{"mongodb://user:pa#ss@source-a:27017/?replicaSet=rs"},
+				CheckpointStorageUrl:                   "mongodb://user:pa#ss@checkpoint-b:27017/?replicaSet=rs",
+				MongoSslRootCaFile:                     "/ca/source.pem",
+				CheckpointStorageUrlMongoSslRootCaFile: "",
+			},
+			expected: "",
+		},
+		{
 			name: "explicit checkpoint URL with different host does not inherit source CA",
 			config: Configuration{
 				MongoUrls:                              []string{"mongodb://source-a:27017/?replicaSet=rs"},

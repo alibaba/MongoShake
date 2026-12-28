@@ -15,10 +15,12 @@ func TestGetSafeOptionsRedactsClientKeyPasswords(t *testing.T) {
 		"mongo-s-key-secret",
 		"tunnel-key-secret",
 		"ckpt-key-secret",
+		"encoded-key-secret",
 	}
 	Options = DefaultConfiguration()
 	Options.MongoUrls = []string{
 		"mongodb://user:uri-pass@source-a:27017/?tlsCertificateKeyFilePassword=uri-key-secret&appName=src",
+		"mongodb://source-b:27017/?tlsCertificateKeyFile%50assword=encoded-key-secret#suffix",
 	}
 	Options.MongoSUrl = "mongodb://mongos-a:27017/?sslClientCertificateKeyPassword=mongo-s-key-secret"
 	Options.TunnelAddress = []string{
@@ -42,6 +44,7 @@ func TestGetSafeOptionsRedactsClientKeyPasswords(t *testing.T) {
 	for _, masked := range []string{
 		"tlsCertificateKeyFilePassword=***",
 		"sslClientCertificateKeyPassword=***",
+		"tlsCertificateKeyFile%50assword=***",
 		"user:***@",
 	} {
 		if !strings.Contains(serialized, masked) {

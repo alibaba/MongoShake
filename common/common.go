@@ -3,6 +3,7 @@ package utils
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -295,11 +296,6 @@ func blockMongoUrlQuerySecrets(url, replace string) string {
 	}
 	head := url[:queryStart+1]
 	query := url[queryStart+1:]
-	suffix := ""
-	if fragment := strings.Index(query, "#"); fragment >= 0 {
-		suffix = query[fragment:]
-		query = query[:fragment]
-	}
 
 	var b strings.Builder
 	b.WriteString(head)
@@ -315,7 +311,6 @@ func blockMongoUrlQuerySecrets(url, replace string) string {
 		}
 		i = j
 	}
-	b.WriteString(suffix)
 	return b.String()
 }
 
@@ -324,7 +319,11 @@ func blockMongoUrlQuerySegment(segment, replace string) string {
 	if !ok || value == "" {
 		return segment
 	}
-	switch strings.ToLower(strings.TrimSpace(key)) {
+	decodedKey, err := url.QueryUnescape(key)
+	if err != nil {
+		return segment
+	}
+	switch strings.ToLower(decodedKey) {
 	case "tlscertificatekeyfilepassword", "sslclientcertificatekeypassword":
 		return key + "=" + replace
 	}

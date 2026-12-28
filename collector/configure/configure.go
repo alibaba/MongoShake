@@ -1,9 +1,6 @@
 package conf
 
 import (
-	"sort"
-	"strings"
-
 	"github.com/getlantern/deepcopy"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -188,8 +185,8 @@ func sameMongoEndpoint(a, b string) bool {
 	if a == b {
 		return true
 	}
-	aHosts, aOK := mongoEndpointHosts(a)
-	bHosts, bOK := mongoEndpointHosts(b)
+	aHosts, aOK := utils.MongoEndpointHosts(a)
+	bHosts, bOK := utils.MongoEndpointHosts(b)
 	if !aOK || !bOK || len(aHosts) != len(bHosts) {
 		return false
 	}
@@ -199,36 +196,6 @@ func sameMongoEndpoint(a, b string) bool {
 		}
 	}
 	return true
-}
-
-// mongoEndpointHosts extracts the normalized host set from a MongoDB URI.
-// Credentials, database path and query options such as appName do not change
-// which server endpoint the URI addresses.
-func mongoEndpointHosts(raw string) ([]string, bool) {
-	schemeEnd := strings.Index(raw, "://")
-	if schemeEnd < 0 {
-		return nil, false
-	}
-	rest := raw[schemeEnd+3:]
-	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
-		rest = rest[:end]
-	}
-	if at := strings.LastIndex(rest, "@"); at >= 0 {
-		rest = rest[at+1:]
-	}
-	if rest == "" {
-		return nil, false
-	}
-	hosts := strings.Split(rest, ",")
-	for i, host := range hosts {
-		host = strings.ToLower(strings.TrimSpace(host))
-		if host == "" {
-			return nil, false
-		}
-		hosts[i] = host
-	}
-	sort.Strings(hosts)
-	return hosts, true
 }
 
 // IsDocumentDBTarget reports whether the destination is Amazon DocumentDB rather

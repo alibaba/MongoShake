@@ -86,6 +86,14 @@ func TestBlockMongoUrlPasswordMasksClientKeyPassword(t *testing.T) {
 			input:    "mongodb://host:27017/?tlsCertificateKeyFilePassword=",
 			expected: "mongodb://host:27017/?tlsCertificateKeyFilePassword=",
 		},
+		{
+			input:    "mongodb://host:27017/?tlsCertificateKeyFile%50assword=encoded-key-secret&appName=ckpt",
+			expected: "mongodb://host:27017/?tlsCertificateKeyFile%50assword=***&appName=ckpt",
+		},
+		{
+			input:    "mongodb://host:27017/?sslClientCertificateKeyPassword=key-secret#suffix&appName=ckpt",
+			expected: "mongodb://host:27017/?sslClientCertificateKeyPassword=***&appName=ckpt",
+		},
 	}
 
 	for _, tc := range cases {
