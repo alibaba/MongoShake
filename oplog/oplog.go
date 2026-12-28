@@ -562,32 +562,47 @@ func (c v2Converter) convertDiff(prefixField string, obj bson.D) (interface{}, e
 	return result, err
 }
 
-// modifiers converts a $v:2 diff into update operators. Several sections can
+// modifierSet collects the operators a $v:2 diff maps to. Several sections can
 // map to the same operator (both i and u become $set, for example), and the
 // update document must carry each operator once: repeated keys are ambiguous in
 // a command document and targets that validate the command body reject them.
-// Sections that share an operator are folded into one document in first-seen
-// order.
-func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
-	var result bson.D
-	addModifier := func(op string, fields bson.D) {
-		for i := range result {
-			if result[i].Key == op {
-				result[i].Value = append(result[i].Value.(bson.D), fields...)
-				return
-			}
-		}
-		// Copy the section: with no prefix it shares the caller's diff slice,
-		// and later folds must not append into that backing array.
-		result = append(result, primitive.E{Key: op, Value: append(bson.D{}, fields...)})
-	}
+// All nested subdiffs share one set, so each field is appended once regardless
+// of nesting depth.
+type modifierSet struct {
+	result bson.D
+}
 
+func (m *modifierSet) add(op string, fields bson.D) {
+	for i := range m.result {
+		if m.result[i].Key != op {
+			continue
+		}
+		m.result[i].Value = append(m.result[i].Value.(bson.D), fields...)
+		return
+	}
+	// Copy the first section into a slice owned by this set: with no prefix it
+	// shares the caller's diff slice, and later appends must not write into that
+	// backing array or into the input itself.
+	owned := make(bson.D, len(fields))
+	copy(owned, fields)
+	m.result = append(m.result, primitive.E{Key: op, Value: owned})
+}
+
+func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
+	var set modifierSet
+	if err := c.collectModifiers(&set, prefixField, obj); err != nil {
+		return nil, err
+	}
+	return set.result, nil
+}
+
+func (c v2Converter) collectModifiers(set *modifierSet, prefixField string, obj bson.D) error {
 	for _, ele := range obj {
 		if ele.Key == "d" || ele.Key == "i" || ele.Key == "u" {
 			// Check BSON keys before building paths. A literal "x.y" and
 			// the key "y" under "x" would otherwise both become "x.y".
 			if fields, ok := ele.Value.(bson.D); ok && needsLiteralKeys(fields) {
-				return nil, errV2NeedsPipeline
+				return errV2NeedsPipeline
 			}
 			op := "$set"
 			if ele.Key == "d" {
@@ -595,15 +610,15 @@ func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
 			}
 			fields, ok := combinePrefixField(prefixField, ele.Value).(bson.D)
 			if !ok {
-				return nil, fmt.Errorf("expected document for diff %q, got %T", ele.Key, ele.Value)
+				return fmt.Errorf("expected document for diff %q, got %T", ele.Key, ele.Value)
 			}
-			addModifier(op, fields)
+			set.add(op, fields)
 
 		} else if name, ok := strings.CutPrefix(ele.Key, "s"); ok {
 			// During overlap a dotted modifier could create a numeric key
 			// on an object, or lose sibling changes to an ignored path error.
 			if c.overlap || needsLiteralKey(name) {
-				return nil, errV2NeedsPipeline
+				return errV2NeedsPipeline
 			}
 			if prefixField != "" {
 				name = prefixField + "." + name
@@ -611,22 +626,14 @@ func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
 
 			child, ok := ele.Value.(bson.D)
 			if !ok {
-				return nil, fmt.Errorf("expected document for subdiff %q, got %T", ele.Key, ele.Value)
+				return fmt.Errorf("expected document for subdiff %q, got %T", ele.Key, ele.Value)
 			}
-			changes, err := c.modifiers(name, child)
-			if err != nil {
-				return nil, err
-			}
-			for _, change := range changes {
-				fields, ok := change.Value.(bson.D)
-				if !ok {
-					return nil, fmt.Errorf("expected document for operator %q, got %T", change.Key, change.Value)
-				}
-				addModifier(change.Key, fields)
+			if err := c.collectModifiers(set, name, child); err != nil {
+				return err
 			}
 
 		} else if len(ele.Key) > 1 && ele.Key[0] == 'u' {
-			addModifier("$set", bson.D{
+			set.add("$set", bson.D{
 				primitive.E{
 					Key:   prefixField + "." + ele.Key[1:],
 					Value: ele.Value,
@@ -634,16 +641,16 @@ func (c v2Converter) modifiers(prefixField string, obj bson.D) (bson.D, error) {
 			})
 
 		} else if ele.Key == "l" {
-			return nil, errV2NeedsPipeline
+			return errV2NeedsPipeline
 
 		} else if ele.Key == "a" && ele.Value == true {
 			continue
 		} else {
-			return obj, fmt.Errorf("unknow Key[%v] updateObj:[%v]", ele, obj)
+			return fmt.Errorf("unknow Key[%v] updateObj:[%v]", ele, obj)
 		}
 	}
 
-	return result, nil
+	return nil
 }
 
 func combinePrefixField(prefixField string, obj interface{}) interface{} {

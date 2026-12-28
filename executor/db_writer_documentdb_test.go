@@ -2,12 +2,15 @@ package executor
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/event"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 
@@ -276,16 +279,64 @@ func TestDocumentDBDDLReplayTakesEffect(t *testing.T) {
 	})
 
 	t.Run("renameCollection", func(t *testing.T) {
+		// A pre-existing target makes renameCollection prove dropTarget was
+		// converted to true: left as a uuid it fails type checking, and left out
+		// the rename fails with NamespaceExists.
 		require.NoError(t, RunCommand(db, "create", makeLog(bson.D{
 			{Key: "create", Value: "r"},
 		}), conn.Client))
+		_, err := conn.Client.Database(db).Collection("r").InsertOne(ctx, bson.D{{Key: "_id", Value: "source"}})
+		require.NoError(t, err)
+		_, err = conn.Client.Database(db).Collection("r2").InsertOne(ctx, bson.D{{Key: "_id", Value: "stale"}})
+		require.NoError(t, err)
+
+		// MongoDB accepts stayTemp: false, so the resulting collection state
+		// cannot show whether the command was stripped. Monitor the command
+		// the replay actually sends.
+		var mu sync.Mutex
+		var renameCommands []bson.Raw
+		monitor := &event.CommandMonitor{
+			Started: func(_ context.Context, e *event.CommandStartedEvent) {
+				if e.CommandName != "renameCollection" {
+					return
+				}
+				mu.Lock()
+				renameCommands = append(renameCommands, e.Command)
+				mu.Unlock()
+			},
+		}
+		encoded, err := utils.EncodeMongoURI(unit_test_common.TestUrl)
+		require.NoError(t, err)
+		monitored, err := mongo.Connect(ctx, options.Client().ApplyURI(encoded).SetMonitor(monitor))
+		require.NoError(t, err)
+		defer func() {
+			disconnectCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = monitored.Disconnect(disconnectCtx)
+		}()
+
 		require.NoError(t, RunCommand(db, "renameCollection", makeLog(bson.D{
 			{Key: "renameCollection", Value: db + ".r"},
 			{Key: "to", Value: db + ".r2"},
 			{Key: "stayTemp", Value: false},
 			{Key: "dropTarget", Value: "52c1c147-2408-4d96-9d0f-889a759ab079"},
-		}), conn.Client))
+		}), monitored))
 		assert.Contains(t, collections(t), "r2")
 		assert.NotContains(t, collections(t), "r")
+
+		cur, err := conn.Client.Database(db).Collection("r2").Find(ctx, bson.D{})
+		require.NoError(t, err)
+		var docs []bson.D
+		require.NoError(t, cur.All(ctx, &docs))
+		require.Len(t, docs, 1, "dropTarget must have replaced the existing collection")
+		assert.Equal(t, "source", docs[0][0].Value)
+
+		mu.Lock()
+		defer mu.Unlock()
+		require.Len(t, renameCommands, 1)
+		_, err = renameCommands[0].LookupErr("stayTemp")
+		assert.Error(t, err, "DocumentDB target must not receive stayTemp")
+		dropTarget, ok := renameCommands[0].Lookup("dropTarget").BooleanOK()
+		assert.True(t, ok && dropTarget, "dropTarget must be sent as true")
 	})
 }
