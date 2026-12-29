@@ -2041,7 +2041,7 @@ func TestBatchMore(t *testing.T) {
 		assert.Equal(t, utils.TimeToTimestamp(204), batcher.lastOplog.Parsed.Timestamp, "should be equal")
 	}
 
-	// distributed transaction(prepared, abroted)
+	// distributed transaction(prepared, aborted)
 	{
 		fmt.Printf("TestBatchMore case %d.\n", nr)
 		nr++
@@ -2192,7 +2192,7 @@ func TestBatchMore(t *testing.T) {
 		assert.Equal(t, utils.TimeToTimestamp(204), batcher.lastOplog.Parsed.Timestamp, "should be equal")
 	}
 
-	// distributed transaction(prepared + partial, abroted)
+	// distributed transaction(prepared + partial, aborted)
 	{
 		fmt.Printf("TestBatchMore case %d.\n", nr)
 		nr++

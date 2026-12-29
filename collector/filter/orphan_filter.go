@@ -97,7 +97,7 @@ NextChunk:
 				continue NextChunk
 			}
 		}
-		// current key in the chunk, therefore dont filter
+		// current key in the chunk, therefore don't filter
 		return false
 	}
 	l.Logger.Warnf("document syncer %v filter orphan document %v with shard key %v in ns[%v]",

@@ -120,7 +120,7 @@ func (sentinel *Sentinel) Register() {
 				}
 			default:
 			}
-			return map[string]string{"sentinel": fmt.Sprintf("%s option isn't corret", name)}
+			return map[string]string{"sentinel": fmt.Sprintf("%s option isn't correct", name)}
 		}
 
 		l.Logger.Infof("new sentinel options: %v", options)

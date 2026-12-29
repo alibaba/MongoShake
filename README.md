@@ -32,17 +32,17 @@ Support filtering database and collection namespace with whitelist and blacklist
 
 # DDL Syncing
 ---
-Starting with version 1.5, MongoShake supports syncing DDL by using global barrier. Once fetching DDL oplog, MongoShake adds a barrier so that all the subsequent oplogs wait in the queue until this oplog is written into the target MongoDB or tunnel and the checkpoint is updated. Currently, DDL is only support for ReplicaSet on the source side(target side can be RelicaSet or Sharding), we will support Sharding in the later version.<br>
+Starting with version 1.5, MongoShake supports syncing DDL by using global barrier. Once fetching DDL oplog, MongoShake adds a barrier so that all the subsequent oplogs wait in the queue until this oplog is written into the target MongoDB or tunnel and the checkpoint is updated. Currently, DDL is only supported for ReplicaSet on the source side(target side can be ReplicaSet or Sharding), we will support Sharding in the later version.<br>
 ![ddl](resources/ddl_support.png)
 
 # Global ID
 ---
-In Aliyun internal version, global id(also called gid) is supported which marks the id of the database. It can be used to avoid loop when two databases become backup of each other. Mongo-Shake only fetches the oplogs equal to source database id, all the oplogs are be fetched when no gid gave. For current opensource version, it's not supported limited by the modification of MongoDB kernel.<br>
+In Aliyun internal version, global id(also called gid) is supported which marks the id of the database. It can be used to avoid loop when two databases become backup of each other. Mongo-Shake only fetches the oplogs equal to source database id, all the oplogs are fetched when no gid is given. For current opensource version, it's not supported limited by the modification of MongoDB kernel.<br>
 If you want to build active-active replication without `gid` supported, please visit [FAQ document](https://github.com/alibaba/MongoShake/wiki/FAQ) to see more details.<br>
 
 # Tunnel
 ---
-As mentioned above, we support several tunnel types such like: rcp, tcp, file, kafka, mock and direct. __rpc__ and __tcp__ means connecting to receiver synchronously by net/rcp and TCP respectively; __file__ means writing output into file; __kafka__ is an asynchronous way of sending the message; __mock__ is used by testing that throws away all the data; __direct__ means writing into target MongoDB directly. Users can also add or modify current tunnel type.<br>
+As mentioned above, we support several tunnel types such like: rpc, tcp, file, kafka, mock and direct. __rpc__ and __tcp__ means connecting to receiver synchronously by net/rpc and TCP respectively; __file__ means writing output into file; __kafka__ is an asynchronous way of sending the message; __mock__ is used by testing that throws away all the data; __direct__ means writing into target MongoDB directly. Users can also add or modify current tunnel type.<br>
 We offer receiver to connect to different tunnels like: rpc, tcp, file, mock and kafka. Please visit [FAQ document](https://github.com/aliyun/mongo-shake/wiki/FAQ) to see more details.
 
 # Compressor
@@ -75,8 +75,8 @@ version rules: a.b.c.
 
 | branch name | rules |
 | - | :- |
-| master | master branch, do not allowed push code. store the latest stable version. |
-| **develop**(main branch) | develop branch. all the bellowing branches fork from this. |
+| master | master branch, pushing code is not allowed. store the latest stable version. |
+| **develop**(main branch) | develop branch. all the branches below fork from this. |
 | feature-\* | new feature branch. forked from develop branch and then merge back after finish developing, testing, and code review. |
 | bugfix-\* | bugfix branch. forked from develop branch and then merge back after finish developing, testing, and code review. |
 | improve-\* | improvement branch. forked from develop branch and then merge back after finish developing, testing, and code review.  |

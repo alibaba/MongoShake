@@ -171,7 +171,7 @@ func (writer *TCPWriter) pollRemoteAckValue() {
 		// send get ack request
 		socketTimeout(tcp.socket, NetworkDefaultTimeout)
 		tcp.socket.Write(queryAck)
-		// read util we got a entire header
+		// read until we got an entire header
 		if _, err := io.ReadAtLeast(tcp.socket, header[:], HeaderLen); err != nil {
 			tcpErrorAndRelease(tcp, err.Error())
 			return

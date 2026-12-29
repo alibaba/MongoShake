@@ -86,7 +86,7 @@ def check(src, dst):
         #     log_error("DIFF => database [%s] only in srcDb" % (db))
         #     return False
 
-        # db.stats() comparision
+        # db.stats() comparison
         srcDb = src.conn[db]
         dstDb = dst.conn[db]
         srcStats = srcDb.command("dbstats")
@@ -122,7 +122,7 @@ def check(src, dst):
             for index in dstColl.list_indexes():
                 dstIndexes.append(index["name"])
             if len(set(srcIndexes).difference(set(dstIndexes))):
-                log_error("DIFF => collection [%s] has diffrence indexes. \nsrc[%s], \ndst[%s]" % (coll, srcIndexes, dstIndexes))
+                log_error("DIFF => collection [%s] has different indexes. \nsrc[%s], \ndst[%s]" % (coll, srcIndexes, dstIndexes))
                 return False
             log_info("EQUL => collection [%s] indexes equals. indexes[%s]" % (coll, srcIndexes))
 
