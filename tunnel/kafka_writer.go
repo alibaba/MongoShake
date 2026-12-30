@@ -3,7 +3,6 @@ package tunnel
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -132,7 +131,7 @@ func (tunnel *KafkaWriter) encode(id int) {
 				var encode []byte
 				var err error
 				if conf.Options.TunnelJsonFormat == "" {
-					encode, err = json.Marshal(log.ParsedLog)
+					encode, err = log.ParsedLog.MarshalLegacyJSON()
 					if err != nil {
 						if strings.Contains(err.Error(), "unsupported value:") {
 							l.Logger.Errorf("%s json marshal data[%v] meets unsupported value[%v], skip current oplog",

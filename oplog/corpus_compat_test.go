@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	utils "github.com/alibaba/MongoShake/v2/common"
 )
 
 // The disk queue (collector/syncer.go) round-trips ParsedLog through
@@ -55,6 +57,25 @@ func TestDriverCorpusExtJSON(t *testing.T) {
 				return
 			}
 			assert.Equal(t, string(golden), string(ext), "downstream-visible ExtJSON must not change: goldens are driver-v1 bytes, do NOT regenerate them to make this pass")
+		})
+	}
+}
+
+func TestDriverCorpusLegacyJSON(t *testing.T) {
+	dir := corpusDir(t)
+	for _, c := range corpusCases(t) {
+		t.Run(c.name, func(t *testing.T) {
+			golden, err := os.ReadFile(filepath.Join(dir, c.name+".json"))
+			require.NoError(t, err, "golden missing: regenerate on driver v1 before the flip")
+
+			bsonGolden, err := os.ReadFile(filepath.Join(dir, c.name+".bson"))
+			require.NoError(t, err, "golden missing: regenerate on driver v1 before the flip")
+			var decoded ParsedLog
+			require.NoError(t, utils.UnmarshalBSON(bsonGolden, &decoded))
+
+			got, err := decoded.MarshalLegacyJSON()
+			require.NoError(t, err)
+			assert.Equal(t, string(golden), string(got), "plain JSON tunnel encoding must stay byte-identical to driver v1: goldens are driver-v1 bytes, do NOT regenerate them to make this pass")
 		})
 	}
 }

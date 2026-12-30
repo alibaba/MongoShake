@@ -1,7 +1,6 @@
 package oplog
 
 import (
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"sort"
@@ -254,7 +253,7 @@ func normalizeBsonValue(v interface{}) interface{} {
 }
 
 func (partialLog *PartialLog) String() string {
-	if ret, err := json.Marshal(partialLog.ParsedLog); err != nil {
+	if ret, err := partialLog.ParsedLog.MarshalLegacyJSON(); err != nil {
 		return err.Error()
 	} else {
 		return string(ret)

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/mongo/address"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 )
 
@@ -201,6 +202,33 @@ func rewriteTLSQueryToken(segment string) (string, bool, error) {
 		return keyRaw + "=true", true, nil
 	}
 	return segment, false, nil
+}
+
+// MongoURIWriteConcernAcknowledged reports whether the write concern encoded
+// in a MongoDB URI is acknowledged under driver v2's semantics (an absent
+// write concern defaults to acknowledged).
+func MongoURIWriteConcernAcknowledged(rawURL string) (bool, error) {
+	encoded, err := EncodeMongoURI(rawURL)
+	if err != nil {
+		return false, err
+	}
+	cs, err := connstring.ParseAndValidate(encoded)
+	if err != nil {
+		return false, err
+	}
+	wc := &writeconcern.WriteConcern{}
+	if cs.WString != "" {
+		wc.W = cs.WString
+	} else if cs.WNumberSet {
+		wc.W = cs.WNumber
+	}
+	if cs.JSet {
+		wc.Journal = &cs.J
+	}
+	if !wc.IsValid() {
+		return false, fmt.Errorf("invalid write concern")
+	}
+	return wc.Acknowledged(), nil
 }
 
 // MongoURIValidationReason maps driver URI validation errors to a short

@@ -81,3 +81,29 @@ func TestBuildClientOptionsRejectsUnknownReadConcern(t *testing.T) {
 		true, "bogus", ReadWriteConcernDefault, MongoTLSConfig{}, nil)
 	require.Error(t, err)
 }
+
+func TestBuildClientOptionsMapsSocketTimeoutMS(t *testing.T) {
+	opts, err := buildMongoClientOptions("mongodb://127.0.0.1:27030/?socketTimeoutMS=100",
+		VarMongoConnectModePrimary, true, ReadWriteConcernDefault, ReadWriteConcernDefault,
+		MongoTLSConfig{}, nil)
+	require.NoError(t, err)
+	require.NotNil(t, opts.Timeout)
+	assert.Equal(t, 100*time.Millisecond, *opts.Timeout)
+}
+
+func TestBuildClientOptionsExplicitTimeoutMSTakesPrecedence(t *testing.T) {
+	opts, err := buildMongoClientOptions("mongodb://127.0.0.1:27030/?timeoutMS=250&socketTimeoutMS=100",
+		VarMongoConnectModePrimary, true, ReadWriteConcernDefault, ReadWriteConcernDefault,
+		MongoTLSConfig{}, nil)
+	require.NoError(t, err)
+	require.NotNil(t, opts.Timeout)
+	assert.Equal(t, 250*time.Millisecond, *opts.Timeout)
+}
+
+func TestBuildClientOptionsZeroSocketTimeoutLeavesNoDeadline(t *testing.T) {
+	opts, err := buildMongoClientOptions("mongodb://127.0.0.1:27030/?socketTimeoutMS=0",
+		VarMongoConnectModePrimary, true, ReadWriteConcernDefault, ReadWriteConcernDefault,
+		MongoTLSConfig{}, nil)
+	require.NoError(t, err)
+	assert.Nil(t, opts.Timeout)
+}

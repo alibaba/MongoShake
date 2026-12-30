@@ -802,6 +802,10 @@ func checkFieldListsTimeseriesOnSource(url string, nsSet map[string]struct{}) er
 }
 
 func checkConnection() error {
+	if err := checkTargetWriteConcern(); err != nil {
+		return err
+	}
+
 	// check mongo_urls
 	for _, mongo := range conf.Options.MongoUrls {
 		conn, err := utils.NewMongoCommunityConnWithTLS(mongo, conf.Options.MongoConnectMode, true,
@@ -908,6 +912,25 @@ func disableDocumentDBRetryWrites() {
 		}
 	}
 	conf.Options.CheckpointStorageUrl = utils.DisableRetryWrites(ckpt)
+}
+
+func checkTargetWriteConcern() error {
+	if conf.Options.Tunnel != utils.VarTunnelDirect {
+		return nil
+	}
+	for i, target := range conf.Options.TunnelAddress {
+		acknowledged, err := utils.MongoURIWriteConcernAcknowledged(target)
+		if err != nil {
+			return fmt.Errorf("invalid write concern in target tunnel.address[%d]: %s",
+				i, utils.MongoURIValidationReason(err))
+		}
+		if !acknowledged {
+			return fmt.Errorf("target tunnel.address[%d] uses an unacknowledged write concern (w=0); "+
+				"MongoShake requires acknowledged target writes so checkpoints cannot pass unconfirmed data; "+
+				"remove w=0 from the target URI or use w>=1 (for example w=majority)", i)
+		}
+	}
+	return nil
 }
 
 func checkConflict() error {

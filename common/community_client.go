@@ -17,6 +17,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -226,6 +227,19 @@ func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readC
 	// Cursor.Decode/All; it does NOT affect package-level bson.Unmarshal, which
 	// UnmarshalBSON/UnmarshalExtJSON handle separately. Both are needed (#948).
 	clientOps.SetRegistry(V1DecodeRegistry())
+
+	// Driver v2 parses socketTimeoutMS but no longer applies it (removed with
+	// SetSocketTimeout). Translate it to the client operation timeout so URIs
+	// that relied on a bounded socket read/write keep timing out; an explicit
+	// timeoutMS takes precedence.
+	if cs, parseErr := connstring.ParseAndValidate(workingURL); parseErr != nil {
+		return nil, &sanitizedTargetError{
+			msg: fmt.Sprintf("invalid MongoDB URI options: %s", MongoURIValidationReason(parseErr)),
+			err: parseErr,
+		}
+	} else if clientOps.Timeout == nil && cs.SocketTimeoutSet && cs.SocketTimeout > 0 {
+		clientOps.SetTimeout(cs.SocketTimeout)
+	}
 
 	// read concern
 	rc, err := readConcernFor(readConcern)
