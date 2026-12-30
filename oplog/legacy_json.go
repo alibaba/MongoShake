@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+
+	utils "github.com/alibaba/MongoShake/v2/common"
 )
 
 // Driver v2's bson.D.MarshalJSON encodes an ordered document as a JSON object,
@@ -102,6 +104,14 @@ func legacyJSONValue(v interface{}) interface{} {
 // MarshalLegacyJSON encodes a ParsedLog the way driver v1's encoding/json
 // produced it for the plain JSON tunnel format.
 func (p ParsedLog) MarshalLegacyJSON() ([]byte, error) {
+	if err := p.MaterializeObject(); err != nil {
+		return nil, err
+	}
+	if p.Query == nil && p.queryRaw != nil {
+		if err := utils.UnmarshalBSON(p.queryRaw, &p.Query); err != nil {
+			return nil, err
+		}
+	}
 	return json.Marshal(legacyJSONParsedLog{
 		Timestamp:     p.Timestamp,
 		Term:          p.Term,

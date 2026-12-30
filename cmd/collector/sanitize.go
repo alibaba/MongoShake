@@ -933,6 +933,23 @@ func checkTargetWriteConcern() error {
 	return nil
 }
 
+func checkElectionWriteConcern() error {
+	if !conf.Options.MasterQuorum || conf.Options.CheckpointStorage != utils.VarCheckpointStorageDatabase {
+		return nil
+	}
+	acknowledged, err := utils.MongoURIWriteConcernAcknowledged(conf.Options.CheckpointStorageUrl)
+	if err != nil {
+		return fmt.Errorf("invalid write concern in checkpoint.storage.url: %s",
+			utils.MongoURIValidationReason(err))
+	}
+	if !acknowledged {
+		return fmt.Errorf("checkpoint.storage.url uses an unacknowledged write concern (w=0); " +
+			"master_quorum election writes require acknowledged writes so a leader cannot announce promotion without persisting its heartbeat; " +
+			"remove w=0 from checkpoint.storage.url or use w>=1 (for example w=majority)")
+	}
+	return nil
+}
+
 func checkConflict() error {
 	/*****************************1. global settings******************************/
 	// http_profile & system_profile
@@ -981,6 +998,9 @@ func checkConflict() error {
 	// quorum
 	if conf.Options.MasterQuorum && conf.Options.CheckpointStorage != utils.VarCheckpointStorageDatabase {
 		return fmt.Errorf("context storage should set to 'database' while master election enabled")
+	}
+	if err := checkElectionWriteConcern(); err != nil {
+		return err
 	}
 	// filter
 	if len(conf.Options.FilterNamespaceBlack) != 0 && len(conf.Options.FilterNamespaceWhite) != 0 {

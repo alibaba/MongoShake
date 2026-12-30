@@ -54,3 +54,56 @@ func TestCheckConnectionRejectsTargetW0BeforeProbing(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unacknowledged write concern (w=0)")
 }
+
+func TestCheckElectionWriteConcern(t *testing.T) {
+	origin := conf.Options
+	t.Cleanup(func() { conf.Options = origin })
+
+	cases := []struct {
+		name    string
+		quorum  bool
+		storage string
+		url     string
+		wantErr string
+	}{
+		{"quorum disabled ignores w=0", false, utils.VarCheckpointStorageDatabase, "mongodb://ckpt-a/?w=0", ""},
+		{"quorum acknowledged", true, utils.VarCheckpointStorageDatabase, "mongodb://ckpt-a/?w=1", ""},
+		{"quorum default acknowledged", true, utils.VarCheckpointStorageDatabase, "mongodb://ckpt-a/", ""},
+		{"quorum w=0 rejected", true, utils.VarCheckpointStorageDatabase, "mongodb://ckpt-a/?w=0", "unacknowledged write concern (w=0)"},
+		{"api storage not election store", true, utils.VarCheckpointStorageApi, "mongodb://ckpt-a/?w=0", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			conf.Options = conf.Configuration{
+				MasterQuorum:         tc.quorum,
+				CheckpointStorage:    tc.storage,
+				CheckpointStorageUrl: tc.url,
+			}
+			err := checkElectionWriteConcern()
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantErr)
+		})
+	}
+}
+
+func TestCheckConflictRejectsQuorumW0(t *testing.T) {
+	origin := conf.Options
+	t.Cleanup(func() { conf.Options = origin })
+	conf.Options = conf.Configuration{
+		MongoUrls:                []string{"mongodb://source-a/"},
+		Tunnel:                   utils.VarTunnelDirect,
+		TunnelAddress:            []string{"mongodb://target-a/"},
+		SyncMode:                 utils.VarSyncModeIncr,
+		IncrSyncMongoFetchMethod: utils.VarIncrSyncMongoFetchMethodOplog,
+		MasterQuorum:             true,
+		CheckpointStorage:        utils.VarCheckpointStorageDatabase,
+		CheckpointStorageUrl:     "mongodb://ckpt-a/?w=0",
+	}
+	err := checkConflict()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "checkpoint.storage.url uses an unacknowledged write concern (w=0)")
+}

@@ -206,6 +206,23 @@ func readConcernFor(level string) (*readconcern.ReadConcern, error) {
 	}
 }
 
+// ApplyLegacySocketTimeout translates the URI socketTimeoutMS option into the
+// v2 client operation timeout when timeoutMS is not explicitly set. Driver v2
+// parses socketTimeoutMS but no longer applies it (removed with SetSocketTimeout).
+func ApplyLegacySocketTimeout(clientOps *options.ClientOptions, encodedURL string) error {
+	cs, parseErr := connstring.ParseAndValidate(encodedURL)
+	if parseErr != nil {
+		return &sanitizedTargetError{
+			msg: fmt.Sprintf("invalid MongoDB URI options: %s", MongoURIValidationReason(parseErr)),
+			err: parseErr,
+		}
+	}
+	if clientOps.Timeout == nil && cs.SocketTimeoutSet && cs.SocketTimeout > 0 {
+		clientOps.SetTimeout(cs.SocketTimeout)
+	}
+	return nil
+}
+
 func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readConcern,
 	writeConcern string, tlsConfig MongoTLSConfig, monitor *event.CommandMonitor) (*options.ClientOptions, error) {
 	workingURL, originalTLSEnabled, err := PrepareMongoTLS(encodedURL, tlsConfig)
@@ -232,13 +249,8 @@ func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readC
 	// SetSocketTimeout). Translate it to the client operation timeout so URIs
 	// that relied on a bounded socket read/write keep timing out; an explicit
 	// timeoutMS takes precedence.
-	if cs, parseErr := connstring.ParseAndValidate(workingURL); parseErr != nil {
-		return nil, &sanitizedTargetError{
-			msg: fmt.Sprintf("invalid MongoDB URI options: %s", MongoURIValidationReason(parseErr)),
-			err: parseErr,
-		}
-	} else if clientOps.Timeout == nil && cs.SocketTimeoutSet && cs.SocketTimeout > 0 {
-		clientOps.SetTimeout(cs.SocketTimeout)
+	if err := ApplyLegacySocketTimeout(clientOps, workingURL); err != nil {
+		return nil, err
 	}
 
 	// read concern

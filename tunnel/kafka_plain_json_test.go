@@ -20,26 +20,32 @@ func TestKafkaWriterPlainJSONPreservesV1Encoding(t *testing.T) {
 		TunnelJsonFormat: "",
 	}
 
+	raw, err := bson.Marshal(bson.D{
+		{Key: "ts", Value: bson.Timestamp{T: 1, I: 2}},
+		{Key: "v", Value: int32(0)},
+		{Key: "op", Value: "u"},
+		{Key: "ns", Value: "db.coll"},
+		{Key: "o", Value: bson.D{
+			{Key: "$v", Value: int32(2)},
+			{Key: "diff", Value: bson.D{
+				{Key: "u", Value: bson.D{{Key: "phase", Value: int32(1)}}},
+			}},
+		}},
+		{Key: "o2", Value: bson.D{{Key: "_id", Value: int32(42)}}},
+	})
+	require.NoError(t, err)
+	log, err := oplog.ParseRaw(raw)
+	require.NoError(t, err)
+	require.Nil(t, log.Object, "ParseRaw must keep the update payload lazy")
+	require.Nil(t, log.Query, "ParseRaw must keep the query payload lazy")
+
 	w := &KafkaWriter{RemoteAddr: "plain-json-test", PartitionId: 0}
 	w.inputChan = []chan *WMessage{make(chan *WMessage, 1)}
 	w.outputChan = []chan outputLog{make(chan outputLog, 1)}
 
 	msg := &WMessage{
-		TMessage: &TMessage{RawLogs: [][]byte{{1}}},
-		ParsedLogs: []*oplog.PartialLog{{
-			ParsedLog: oplog.ParsedLog{
-				Timestamp: bson.Timestamp{T: 1, I: 2},
-				Operation: "u",
-				Namespace: "db.coll",
-				Object: bson.D{
-					{Key: "$v", Value: int32(2)},
-					{Key: "diff", Value: bson.D{
-						{Key: "u", Value: bson.D{{Key: "phase", Value: int32(1)}}},
-					}},
-				},
-				Query: bson.D{{Key: "_id", Value: int32(42)}},
-			},
-		}},
+		TMessage:   &TMessage{RawLogs: [][]byte{{1}}},
+		ParsedLogs: []*oplog.PartialLog{log},
 	}
 
 	done := make(chan struct{})
