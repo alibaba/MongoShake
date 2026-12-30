@@ -501,7 +501,7 @@ func EncodeMongoURI(uri string) (string, error) {
 
 	// split user:pwd and hosts
 	atIndex := strings.LastIndex(rest, "@")
-	if atIndex == -1 { // coule be no-auth, do nothing
+	if atIndex == -1 { // could be no-auth, do nothing
 		//return "", fmt.Errorf("missing '@' in URI")
 		return uri, nil
 	}

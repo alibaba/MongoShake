@@ -277,7 +277,7 @@ func (coordinator *ReplicationCoordinator) startDocumentReplication() (err error
 	// create index if == foreground
 	if conf.Options.FullSyncCreateIndex == utils.VarFullSyncCreateIndexForeground {
 		if err := docsyncer.StartIndexSync(indexMap, toUrl, trans, false); err != nil {
-			return fmt.Errorf("create forground index failed[%v]", err)
+			return fmt.Errorf("create foreground index failed[%v]", err)
 		}
 	}
 

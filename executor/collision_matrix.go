@@ -73,7 +73,7 @@ func fillupOperationValues(log *PartialLogWithCallback) {
 	}
 
 	for k := range log.partialLog.UniqueIndexes {
-		// multi key index like "name|phone", seperate by MultiColumnIndexSplitter
+		// multi key index like "name|phone", separated by MultiColumnIndexSplitter
 		// every index value should be fetched respectively from oplog.o
 		for _, singleIndex := range strings.Split(k, MultiColumnIndexSplitter) {
 			// single index may be "aaa" or "aaa.bbb.ccc"
@@ -110,7 +110,7 @@ func fillupOperationValues(log *PartialLogWithCallback) {
 func newUniqueIdentifier(order int, log *PartialLogWithCallback) *OplogUniqueIdentifier {
 	nimo.AssertTrue(len(log.partialLog.UniqueIndexes) != 0, "make identifier of empty indexes wrong")
 
-	// first of all, we need to fill up the oplog.uk colum field
+	// first of all, we need to fill up the oplog.uk column field
 	// if the operation is equal to "i","u"
 	fillupOperationValues(log)
 
@@ -255,7 +255,7 @@ func ExactlyMatch(first, second interface{}) bool {
 
 	// TODO: execute path may be walked from DEFAULT we meet something that the type
 	// we don't know now. for safety, we treat these oplogs' unique indexes as equal exactly !!
-	// This may cause more segments splitted but more safe.
+	// This may cause more segments to be split but is safer.
 	return true
 }
 

@@ -80,7 +80,7 @@ func (tunnel *FileReader) read() {
 	for {
 		message := new(TMessage)
 
-		// for checksum multi read() is acceptable, the underlaying reader is Buffered
+		// for checksum multi read() is acceptable, the underlying reader is Buffered
 		if n, err := io.ReadFull(bufferedReader, bits); n != len(bits) || err != nil {
 			break
 		}

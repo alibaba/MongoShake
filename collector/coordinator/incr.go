@@ -38,7 +38,7 @@ func (coordinator *ReplicationCoordinator) startOplogReplication(oplogStartPosit
 			// read from shard or replicaset
 			if val, ok := oplogStartPosition.(int64); ok && val == 0 {
 				if v, ok := startTsMap[src.ReplicaName]; !ok {
-					return fmt.Errorf("replia[%v] not exists on startTsMap[%v]", src.ReplicaName, startTsMap)
+					return fmt.Errorf("replica[%v] does not exist on startTsMap[%v]", src.ReplicaName, startTsMap)
 				} else {
 					syncerTs = v
 				}
