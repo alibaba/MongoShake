@@ -65,7 +65,7 @@ func SanitizeOptions() error {
 // checkIneffectiveOptions returns warnings for option combinations that are accepted but have no
 // effect. The caller logs them after the logger is initialized.
 func checkIneffectiveOptions() []string {
-	var warnings []string
+	warnings := wTimeoutMSWarnings()
 
 	if !conf.Options.IncrSyncBarrierOrderingEnable {
 		return warnings
@@ -84,6 +84,52 @@ func checkIneffectiveOptions() []string {
 			"not guaranteed")
 	}
 
+	return warnings
+}
+
+func wTimeoutMSWarnings() []string {
+	type uriRef struct {
+		label string
+		uri   string
+	}
+	var refs []uriRef
+	for i, u := range conf.Options.MongoUrls {
+		refs = append(refs, uriRef{fmt.Sprintf("mongo_urls[%d]", i), u})
+	}
+	if conf.Options.MongoCsUrl != "" {
+		refs = append(refs, uriRef{"mongo_cs_url", conf.Options.MongoCsUrl})
+	}
+	if conf.Options.MongoSUrl != "" {
+		refs = append(refs, uriRef{"mongo_s_url", conf.Options.MongoSUrl})
+	}
+	if conf.Options.Tunnel == utils.VarTunnelDirect {
+		for i, u := range conf.Options.TunnelAddress {
+			refs = append(refs, uriRef{fmt.Sprintf("tunnel.address[%d]", i), u})
+		}
+	}
+	if conf.Options.CheckpointStorageUrl != "" {
+		refs = append(refs, uriRef{"checkpoint.storage.url", conf.Options.CheckpointStorageUrl})
+	}
+
+	seen := make(map[string]struct{}, len(refs))
+	var warnings []string
+	for _, ref := range refs {
+		if ref.uri == "" {
+			continue
+		}
+		if _, ok := seen[ref.uri]; ok {
+			continue
+		}
+		seen[ref.uri] = struct{}{}
+		if !utils.MongoURIHasWTimeoutMS(ref.uri) {
+			continue
+		}
+		warnings = append(warnings, fmt.Sprintf("%s (%s) sets wTimeoutMS, which MongoDB Go driver v2 ignores: "+
+			"write commands no longer send writeConcern.wtimeout. Remove wTimeoutMS or set timeoutMS for a "+
+			"client-side operation bound (not equivalent: timeoutMS aborts the whole operation instead of "+
+			"only the server-side majority wait)",
+			ref.label, utils.SafeMongoTargetForURL(ref.uri)))
+	}
 	return warnings
 }
 

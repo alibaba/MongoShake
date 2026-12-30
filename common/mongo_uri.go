@@ -231,6 +231,21 @@ func MongoURIWriteConcernAcknowledged(rawURL string) (bool, error) {
 	return wc.Acknowledged(), nil
 }
 
+// MongoURIHasWTimeoutMS reports whether the URI explicitly sets wTimeoutMS.
+// Driver v2 parses but ignores this option, so startup validation warns rather
+// than silently dropping the user's write-concern timeout.
+func MongoURIHasWTimeoutMS(rawURL string) bool {
+	encoded, err := EncodeMongoURI(rawURL)
+	if err != nil {
+		return false
+	}
+	cs, err := connstring.ParseAndValidate(encoded)
+	if err != nil {
+		return false
+	}
+	return len(cs.Options["wtimeoutms"]) > 0
+}
+
 // MongoURIValidationReason maps driver URI validation errors to a short
 // category that never echoes option values, which may contain secrets.
 func MongoURIValidationReason(err error) string {

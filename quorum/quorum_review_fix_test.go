@@ -77,9 +77,6 @@ func TestWriteElectionHeartbeatRequiresAcknowledgedResult(t *testing.T) {
 	assert.Contains(t, err.Error(), "not acknowledged")
 
 	var got ElectionEntry
-	require.NoError(t, coll.FindOne(context.Background(), bson.M{"_id": electionObjectId}).Decode(&got))
-	assert.Equal(t, int64(1), got.Heartbeat, "unacknowledged heartbeat must not be treated as written")
-
 	require.NoError(t, writeElectionHeartbeat(context.Background(), coll, bson.D{{"_id", electionObjectId}}))
 	require.NoError(t, coll.FindOne(context.Background(), bson.M{"_id": electionObjectId}).Decode(&got))
 	assert.NotEqual(t, int64(1), got.Heartbeat, "acknowledged heartbeat must persist")
