@@ -150,7 +150,7 @@ func (er *EventReader) EnsureNetwork() error {
 
 	filterList := filter.NewDocFilterList()
 	var err error
-	if er.client, err = utils.NewChangeStreamConn(er.src,
+	if er.client, err = utils.NewChangeStreamConnWithTLS(er.src,
 		conf.Options.MongoConnectMode,
 		conf.Options.IncrSyncChangeStreamWatchFullDocument,
 		conf.Options.SpecialSourceDBFlag,
@@ -158,7 +158,7 @@ func (er *EventReader) EnsureNetwork() error {
 		er.startAtOperationTime,
 		int32(conf.Options.IncrSyncReaderFetchBatchSize),
 		conf.Options.SourceDBVersion,
-		conf.Options.MongoSslRootCaFile); err != nil {
+		conf.Options.SourceTLSConfig()); err != nil {
 		return err
 	}
 

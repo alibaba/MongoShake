@@ -687,3 +687,21 @@ func TestS2BoundaryIsFindSuccessNotDelivery(t *testing.T) {
 		t.Fatal("no payload delivered yet (no fetcher); S2 must not depend on delivery")
 	}
 }
+
+func TestPrimaryProbeURLPreservesQueryTokenOrder(t *testing.T) {
+	src := "mongodb://u:p@h:27017/?z=1&authSource=mydb&z=2&replicaSet=rs&tls=true;connect=direct&authMechanism=SCRAM-SHA-1"
+	got := primaryProbeURL(src, "10.0.0.1:27017")
+	want := "mongodb://u:p@10.0.0.1:27017/?z=1&authSource=mydb&z=2&tls=true&authMechanism=SCRAM-SHA-1&directConnection=true"
+	if got != want {
+		t.Fatalf("primaryProbeURL order changed:\n got: %s\nwant: %s", got, want)
+	}
+}
+
+func TestPrimaryProbeURLRemovesEncodedTopologyOptions(t *testing.T) {
+	src := "mongodb://h:27017/?appName=a&direct%43onnection=true&loadBalanced=false&tls=true"
+	got := primaryProbeURL(src, "10.0.0.1:27017")
+	want := "mongodb://10.0.0.1:27017/?appName=a&tls=true&directConnection=true"
+	if got != want {
+		t.Fatalf("unexpected probe URI:\n got: %s\nwant: %s", got, want)
+	}
+}

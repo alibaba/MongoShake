@@ -174,8 +174,8 @@ func (ckpt *MongoCheckpoint) ensureNetwork() bool {
 	if ckpt.client == nil {
 		// mongodb3.6- doesn't support {readConcern:majority}, here we use 'local' first to get dbVersion,
 		// then change to 'majority' if possible.
-		tmpClient, err := utils.NewMongoCommunityConn(ckpt.URL, utils.VarMongoConnectModePrimary, true,
-			"local", "", conf.Options.CheckpointStorageRootCAFile())
+		tmpClient, err := utils.NewMongoCommunityConnWithTLS(ckpt.URL, utils.VarMongoConnectModePrimary, true,
+			"local", "", conf.Options.CheckpointTLSConfig())
 		if err != nil {
 			l.Logger.Errorf("%s MongoCheckpoint create client failed:%v", ckpt.Name, err)
 			return false
@@ -202,9 +202,9 @@ func (ckpt *MongoCheckpoint) ensureNetwork() bool {
 				ckpt.Name, version.String(), utils.VarMongoVersion36)
 		}
 
-		if client, err := utils.NewMongoCommunityConn(ckpt.URL, utils.VarMongoConnectModePrimary, true,
+		if client, err := utils.NewMongoCommunityConnWithTLS(ckpt.URL, utils.VarMongoConnectModePrimary, true,
 			rc, utils.ReadWriteConcernMajority,
-			conf.Options.CheckpointStorageRootCAFile()); err == nil {
+			conf.Options.CheckpointTLSConfig()); err == nil {
 			ckpt.client = client
 		} else {
 			l.Logger.Errorf("%s MongoCheckpoint connect to mongo cluster failed. %v", ckpt.Name, err)

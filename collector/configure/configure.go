@@ -11,52 +11,58 @@ type Configuration struct {
 	ConfVersion uint `config:"conf.version"` // do not modify the tag name
 
 	// 1. global
-	Id                                     string   `config:"id"`
-	MasterQuorum                           bool     `config:"master_quorum"`
-	MasterQuorumElectionID                 string   `config:"master_quorum.election_id"`
-	FullSyncHTTPListenPort                 int      `config:"full_sync.http_port"`
-	IncrSyncHTTPListenPort                 int      `config:"incr_sync.http_port"`
-	PromHTTPListenPort                     int      `config:"prom.http_port"`
-	SystemProfilePort                      int      `config:"system_profile_port"`
-	LogLevel                               string   `config:"log.level"`
-	LogDirectory                           string   `config:"log.dir"`
-	LogFileName                            string   `config:"log.file"`
-	LogFlush                               bool     `config:"log.flush"`
-	LogMaxSizeMb                           int      `config:"log.max_size_mb"`
-	LogMaxAge                              int      `config:"log.max_age"`
-	SyncMode                               string   `config:"sync_mode"`
-	MongoUrls                              []string `config:"mongo_urls"`
-	MongoCsUrl                             string   `config:"mongo_cs_url"`
-	MongoSUrl                              string   `config:"mongo_s_url"`
-	MongoSslRootCaFile                     string   `config:"mongo_ssl_root_ca_file"` // add v2.6.2
-	MongoConnectMode                       string   `config:"mongo_connect_mode"`
-	Tunnel                                 string   `config:"tunnel"`
-	TunnelAddress                          []string `config:"tunnel.address"`
-	TunnelMessage                          string   `config:"tunnel.message"`
-	TunnelKafkaPartitionNumber             int      `config:"tunnel.kafka.partition_number"`           // add v2.4.21
-	TunnelKafkaSaslEnable                  bool     `config:"tunnel.kafka.sasl.enable"`                // add v2.8.7
-	TunnelKafkaSaslAuth                    string   `config:"tunnel.kafka.sasl.auth"`                  // add v2.8.7
-	TunnelKafkaSaslMechanism               string   `config:"tunnel.kafka.sasl.mechanism"`             // add v2.8.7
-	TunnelKafkaCompression                 string   `config:"tunnel.kafka.compression"`                // add v2.8.7
-	TunnelKafkaVersion                     string   `config:"tunnel.kafka.version"`                    // add v2.8.9
-	KafkaProducerMaxMessage                int      `config:"tunnel.kafka.producer.max_message_bytes"` // add v2.8.7
-	TunnelJsonFormat                       string   `config:"tunnel.json.format"`
-	TunnelMongoSslRootCaFile               string   `config:"tunnel.mongo_ssl_root_ca_file"` // add v2.6.2
-	FilterOpTypes                          []string `config:"filter.op_types"`
-	FilterNamespaceBlack                   []string `config:"filter.namespace.black"`
-	FilterNamespaceWhite                   []string `config:"filter.namespace.white"`
-	FilterPassSpecialDb                    []string `config:"filter.pass.special.db"`
-	FilterDDLEnable                        bool     `config:"filter.ddl_enable"`
-	FilterOplogGids                        bool     `config:"filter.oplog.gids"` // add v2.4.17
-	CheckpointStorageUrl                   string   `config:"checkpoint.storage.url"`
-	CheckpointStorageDb                    string   `config:"checkpoint.storage.db"`
-	CheckpointStorageCollection            string   `config:"checkpoint.storage.collection"`
-	CheckpointStorageUrlMongoSslRootCaFile string   `config:"checkpoint.storage.url.mongo_ssl_root_ca_file"` // add v2.6.2
-	CheckpointStartPosition                int64    `config:"checkpoint.start_position" type:"date"`
-	TransformNamespace                     []string `config:"transform.namespace"`
-	SpecialSourceDBFlag                    string   `config:"special.source.db.flag" type:"string"` // add v2.4.20
-	SpecialTargetDBFlag                    string   `config:"special.target.db.flag" type:"string"` // add v2.8.10
-	SkipNSShareKeyVerify                   []string `config:"skip.nsshardkey.verify"`               // add v2.8.2
+	Id                                         string   `config:"id"`
+	MasterQuorum                               bool     `config:"master_quorum"`
+	MasterQuorumElectionID                     string   `config:"master_quorum.election_id"`
+	FullSyncHTTPListenPort                     int      `config:"full_sync.http_port"`
+	IncrSyncHTTPListenPort                     int      `config:"incr_sync.http_port"`
+	PromHTTPListenPort                         int      `config:"prom.http_port"`
+	SystemProfilePort                          int      `config:"system_profile_port"`
+	LogLevel                                   string   `config:"log.level"`
+	LogDirectory                               string   `config:"log.dir"`
+	LogFileName                                string   `config:"log.file"`
+	LogFlush                                   bool     `config:"log.flush"`
+	LogMaxSizeMb                               int      `config:"log.max_size_mb"`
+	LogMaxAge                                  int      `config:"log.max_age"`
+	SyncMode                                   string   `config:"sync_mode"`
+	MongoUrls                                  []string `config:"mongo_urls"`
+	MongoCsUrl                                 string   `config:"mongo_cs_url"`
+	MongoSUrl                                  string   `config:"mongo_s_url"`
+	MongoSslRootCaFile                         string   `config:"mongo_ssl_root_ca_file"` // add v2.6.2
+	MongoSslClientCertFile                     string   `config:"mongo_ssl_client_cert_file"`
+	MongoSslClientKeyFile                      string   `config:"mongo_ssl_client_key_file"`
+	MongoConnectMode                           string   `config:"mongo_connect_mode"`
+	Tunnel                                     string   `config:"tunnel"`
+	TunnelAddress                              []string `config:"tunnel.address"`
+	TunnelMessage                              string   `config:"tunnel.message"`
+	TunnelKafkaPartitionNumber                 int      `config:"tunnel.kafka.partition_number"`           // add v2.4.21
+	TunnelKafkaSaslEnable                      bool     `config:"tunnel.kafka.sasl.enable"`                // add v2.8.7
+	TunnelKafkaSaslAuth                        string   `config:"tunnel.kafka.sasl.auth"`                  // add v2.8.7
+	TunnelKafkaSaslMechanism                   string   `config:"tunnel.kafka.sasl.mechanism"`             // add v2.8.7
+	TunnelKafkaCompression                     string   `config:"tunnel.kafka.compression"`                // add v2.8.7
+	TunnelKafkaVersion                         string   `config:"tunnel.kafka.version"`                    // add v2.8.9
+	KafkaProducerMaxMessage                    int      `config:"tunnel.kafka.producer.max_message_bytes"` // add v2.8.7
+	TunnelJsonFormat                           string   `config:"tunnel.json.format"`
+	TunnelMongoSslRootCaFile                   string   `config:"tunnel.mongo_ssl_root_ca_file"` // add v2.6.2
+	TunnelMongoSslClientCertFile               string   `config:"tunnel.mongo_ssl_client_cert_file"`
+	TunnelMongoSslClientKeyFile                string   `config:"tunnel.mongo_ssl_client_key_file"`
+	FilterOpTypes                              []string `config:"filter.op_types"`
+	FilterNamespaceBlack                       []string `config:"filter.namespace.black"`
+	FilterNamespaceWhite                       []string `config:"filter.namespace.white"`
+	FilterPassSpecialDb                        []string `config:"filter.pass.special.db"`
+	FilterDDLEnable                            bool     `config:"filter.ddl_enable"`
+	FilterOplogGids                            bool     `config:"filter.oplog.gids"` // add v2.4.17
+	CheckpointStorageUrl                       string   `config:"checkpoint.storage.url"`
+	CheckpointStorageDb                        string   `config:"checkpoint.storage.db"`
+	CheckpointStorageCollection                string   `config:"checkpoint.storage.collection"`
+	CheckpointStorageUrlMongoSslRootCaFile     string   `config:"checkpoint.storage.url.mongo_ssl_root_ca_file"` // add v2.6.2
+	CheckpointStorageUrlMongoSslClientCertFile string   `config:"checkpoint.storage.url.mongo_ssl_client_cert_file"`
+	CheckpointStorageUrlMongoSslClientKeyFile  string   `config:"checkpoint.storage.url.mongo_ssl_client_key_file"`
+	CheckpointStartPosition                    int64    `config:"checkpoint.start_position" type:"date"`
+	TransformNamespace                         []string `config:"transform.namespace"`
+	SpecialSourceDBFlag                        string   `config:"special.source.db.flag" type:"string"` // add v2.4.20
+	SpecialTargetDBFlag                        string   `config:"special.target.db.flag" type:"string"` // add v2.8.10
+	SkipNSShareKeyVerify                       []string `config:"skip.nsshardkey.verify"`               // add v2.8.2
 
 	// 2. full sync
 	FullSyncTPS                               int64    `config:"full_sync.tps"` // add v2.8.10
@@ -133,6 +139,9 @@ type Configuration struct {
 	IncrSyncFieldWhitelistMap          map[string]map[string]struct{} // ns -> top-level field set
 	FullSyncFieldBlacklistMap          map[string]map[string]struct{} // ns -> top-level field set to exclude
 	IncrSyncFieldBlacklistMap          map[string]map[string]struct{} // ns -> top-level field set to exclude
+	sourceTLSState                     tlsRoleState
+	tunnelTLSState                     tlsRoleState
+	checkpointTLSState                 tlsRoleState
 
 	/*---------------------------------------------------------*/
 	// deprecate variables
@@ -160,21 +169,27 @@ func (configuration *Configuration) CheckpointStorageRootCAFile() string {
 	if configuration.CheckpointStorageUrlMongoSslRootCaFile != "" {
 		return configuration.CheckpointStorageUrlMongoSslRootCaFile
 	}
-	if configuration.checkpointStorageUrlIsSource() {
+	if checkpointURL, ok := configuration.effectiveCheckpointStorageURL(); ok &&
+		configuration.checkpointURLIsSource(checkpointURL) {
 		return configuration.MongoSslRootCaFile
 	}
 	return ""
 }
 
 func (configuration *Configuration) checkpointStorageUrlIsSource() bool {
-	if configuration.CheckpointStorageUrl == "" {
+	checkpointURL, ok := configuration.effectiveCheckpointStorageURL()
+	return ok && configuration.checkpointURLIsSource(checkpointURL)
+}
+
+func (configuration *Configuration) checkpointURLIsSource(checkpointURL string) bool {
+	if checkpointURL == "" {
 		return false
 	}
-	if configuration.MongoSUrl != "" && sameMongoEndpoint(configuration.CheckpointStorageUrl, configuration.MongoSUrl) {
+	if configuration.MongoSUrl != "" && sameMongoEndpoint(checkpointURL, configuration.MongoSUrl) {
 		return true
 	}
 	for _, url := range configuration.MongoUrls {
-		if sameMongoEndpoint(configuration.CheckpointStorageUrl, url) {
+		if sameMongoEndpoint(checkpointURL, url) {
 			return true
 		}
 	}
@@ -235,6 +250,20 @@ func GetSafeOptions() Configuration {
 	polish.TunnelKafkaSaslAuth = utils.BlockMongoUrlPassword(Options.TunnelKafkaSaslAuth, "***")
 	// modify storage url
 	polish.CheckpointStorageUrl = utils.BlockMongoUrlPassword(Options.CheckpointStorageUrl, "***")
+	// hide configured client certificate/key paths in safe output
+	polish.MongoSslClientCertFile = maskOptionPath(Options.MongoSslClientCertFile)
+	polish.MongoSslClientKeyFile = maskOptionPath(Options.MongoSslClientKeyFile)
+	polish.TunnelMongoSslClientCertFile = maskOptionPath(Options.TunnelMongoSslClientCertFile)
+	polish.TunnelMongoSslClientKeyFile = maskOptionPath(Options.TunnelMongoSslClientKeyFile)
+	polish.CheckpointStorageUrlMongoSslClientCertFile = maskOptionPath(Options.CheckpointStorageUrlMongoSslClientCertFile)
+	polish.CheckpointStorageUrlMongoSslClientKeyFile = maskOptionPath(Options.CheckpointStorageUrlMongoSslClientKeyFile)
 
 	return *polish
+}
+
+func maskOptionPath(value string) string {
+	if value == "" {
+		return ""
+	}
+	return "***"
 }

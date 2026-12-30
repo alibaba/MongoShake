@@ -41,8 +41,8 @@ func (coordinator *ReplicationCoordinator) compareCheckpointAndDbTs(syncModeAll 
 		tsMap, _, smallestNew, _, _, err = utils.GetAllTimestampInUT()
 	case false:
 		// smallestNew is the smallest of the all newest timestamp
-		tsMap, _, smallestNew, _, _, err = utils.GetAllTimestamp(coordinator.MongoD,
-			conf.Options.MongoConnectMode, conf.Options.MongoSslRootCaFile)
+		tsMap, _, smallestNew, _, _, err = utils.GetAllTimestampWithTLS(coordinator.MongoD,
+			conf.Options.MongoConnectMode, conf.Options.SourceTLSConfig())
 		if err != nil {
 			return 0, nil, false, 0, fmt.Errorf("get all timestamp failed: %v", err)
 		}
@@ -228,15 +228,15 @@ func fetchIndexes(sourceList []*utils.MongoSource, filterFunc func(name string) 
 		l.Logger.Infof("source[%v] url[%s] start fetching index...",
 			src.ReplicaName, utils.BlockMongoUrlPassword(src.URL, "***"))
 		// 1. fetch namespace
-		nsList, _, err := utils.GetDbNamespace(src.URL, filterFunc, conf.Options.MongoSslRootCaFile)
+		nsList, _, err := utils.GetDbNamespaceWithTLS(src.URL, filterFunc, conf.Options.SourceTLSConfig())
 		if err != nil {
 			return nil, fmt.Errorf("source[%v] get namespace failed: %v", src.ReplicaName, err)
 		}
 
 		l.Logger.Infof("index namespace list: %v", nsList)
 		// 2. build connection
-		conn, err := utils.NewMongoCommunityConn(src.URL, utils.VarMongoConnectModeSecondaryPreferred, true,
-			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+		conn, err := utils.NewMongoCommunityConnWithTLS(src.URL, utils.VarMongoConnectModeSecondaryPreferred, true,
+			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, conf.Options.SourceTLSConfig())
 		if err != nil {
 			return nil, fmt.Errorf("source[%v] build connection failed: %v", src.ReplicaName, err)
 		}

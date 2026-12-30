@@ -174,30 +174,28 @@ func (conn *MongoCommunityConn) observeTopology(e *event.TopologyDescriptionChan
 	}
 }
 
-func applyTLSRootCA(clientOps *options.ClientOptions, sslRootFile string) error {
-	if sslRootFile == "" {
-		return nil
-	}
-	tlsConfig, err := MergeTLSConfigWithRootCA(clientOps.TLSConfig, sslRootFile)
-	if err != nil {
-		return fmt.Errorf("load rootCaFile[%v] failed: %v", sslRootFile, err)
-	}
-	clientOps.SetTLSConfig(tlsConfig)
-	return nil
-}
-
 func NewMongoCommunityConn(url string, connectMode string, timeout bool, readConcern,
 	writeConcern string, sslRootFile string) (*MongoCommunityConn, error) {
-	return newMongoCommunityConnWithMonitor(url, connectMode, timeout, readConcern, writeConcern, sslRootFile, nil)
+	return NewMongoCommunityConnWithTLS(url, connectMode, timeout, readConcern, writeConcern,
+		MongoTLSConfig{RootCAFile: sslRootFile})
+}
+
+func NewMongoCommunityConnWithTLS(url string, connectMode string, timeout bool, readConcern,
+	writeConcern string, tlsConfig MongoTLSConfig) (*MongoCommunityConn, error) {
+	return newMongoCommunityConnWithMonitorTLS(url, connectMode, timeout, readConcern, writeConcern,
+		tlsConfig, nil)
 }
 
 func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readConcern,
-	writeConcern, sslRootFile string, monitor *event.CommandMonitor) (*options.ClientOptions, error) {
-	clientOps := options.Client().ApplyURI(encodedURL)
+	writeConcern string, tlsConfig MongoTLSConfig, monitor *event.CommandMonitor) (*options.ClientOptions, error) {
+	workingURL, originalTLSEnabled, err := PrepareMongoTLS(encodedURL, tlsConfig)
+	if err != nil {
+		return nil, err
+	}
+	clientOps := options.Client().ApplyURI(workingURL)
 	clientOps.SetMonitor(monitor)
 
-	// tls tlsInsecure + tlsCaFile
-	if err := applyTLSRootCA(clientOps, sslRootFile); err != nil {
+	if err := ApplyMongoTLS(clientOps, originalTLSEnabled, tlsConfig); err != nil {
 		return nil, err
 	}
 
@@ -243,6 +241,12 @@ func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readC
 
 func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bool, readConcern,
 	writeConcern string, sslRootFile string, monitor *event.CommandMonitor) (*MongoCommunityConn, error) {
+	return newMongoCommunityConnWithMonitorTLS(url, connectMode, timeout, readConcern, writeConcern,
+		MongoTLSConfig{RootCAFile: sslRootFile}, monitor)
+}
+
+func newMongoCommunityConnWithMonitorTLS(url string, connectMode string, timeout bool, readConcern,
+	writeConcern string, tlsConfig MongoTLSConfig, monitor *event.CommandMonitor) (*MongoCommunityConn, error) {
 
 	// URL encoding at first
 	encodedURL, err := EncodeMongoURI(url)
@@ -252,7 +256,7 @@ func newMongoCommunityConnWithMonitor(url string, connectMode string, timeout bo
 
 	safeTarget := safeMongoTargetFor(encodedURL, url)
 	clientOps, err := buildMongoClientOptions(encodedURL, connectMode, timeout, readConcern,
-		writeConcern, sslRootFile, monitor)
+		writeConcern, tlsConfig, monitor)
 	if err != nil {
 		return nil, err
 	}

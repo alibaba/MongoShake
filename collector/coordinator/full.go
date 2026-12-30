@@ -40,7 +40,7 @@ func fetchChunkMap(isSharding bool) (sharding.ShardingChunkMap, error) {
 	ok, err := sharding.GetBalancerStatusByUrl(conf.Options.MongoCsUrl)
 	if err != nil {
 		return nil, fmt.Errorf("obtain balance status from mongo_cs_url=%s error. %v",
-			conf.Options.MongoCsUrl, err)
+			utils.SafeMongoTargetForURL(conf.Options.MongoCsUrl), err)
 	}
 	if ok {
 		return nil, fmt.Errorf("source mongodb sharding need to stop balancer when document replication occur")
@@ -55,7 +55,7 @@ func fetchChunkMap(isSharding bool) (sharding.ShardingChunkMap, error) {
 	return nil, nil
 }
 
-func getTimestampMap(sources []*utils.MongoSource, sslRootFile string) (map[string]utils.TimestampNode, error) {
+func getTimestampMap(sources []*utils.MongoSource, tlsConfig utils.MongoTLSConfig) (map[string]utils.TimestampNode, error) {
 	// no need to fetch if sync mode is full only
 	if conf.Options.SyncMode == utils.VarSyncModeFull {
 		return nil, nil
@@ -64,7 +64,7 @@ func getTimestampMap(sources []*utils.MongoSource, sslRootFile string) (map[stri
 	var ckptMap map[string]utils.TimestampNode
 	var err error
 
-	ckptMap, _, _, _, _, err = utils.GetAllTimestamp(sources, conf.Options.MongoConnectMode, sslRootFile)
+	ckptMap, _, _, _, _, err = utils.GetAllTimestampWithTLS(sources, conf.Options.MongoConnectMode, tlsConfig)
 	if err != nil {
 		return nil, fmt.Errorf("fetch source all timestamp failed: %v", err)
 	}
@@ -115,8 +115,8 @@ func (coordinator *ReplicationCoordinator) startDocumentReplication() (err error
 
 	filterList := filter.NewDocFilterList()
 	// get all namespace need to sync
-	nsSet, _, err := utils.GetAllNamespace(coordinator.RealSourceFullSync, filterList.IterateFilter,
-		conf.Options.MongoSslRootCaFile)
+	nsSet, _, err := utils.GetAllNamespaceWithTLS(coordinator.RealSourceFullSync, filterList.IterateFilter,
+		conf.Options.SourceTLSConfig())
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func (coordinator *ReplicationCoordinator) startDocumentReplication() (err error
 	if conf.Options.SpecialSourceDBFlag != utils.VarSpecialSourceDBFlagAliyunServerless &&
 		(len(coordinator.RealSourceFullSync) > 0) {
 		// get current newest timestamp
-		ckptMap, err = getTimestampMap(coordinator.RealSourceFullSync, conf.Options.MongoSslRootCaFile)
+		ckptMap, err = getTimestampMap(coordinator.RealSourceFullSync, conf.Options.SourceTLSConfig())
 		if err != nil {
 			return err
 		}
@@ -137,8 +137,8 @@ func (coordinator *ReplicationCoordinator) startDocumentReplication() (err error
 	toUrl := conf.Options.TunnelAddress[0]
 	var toConn *utils.MongoCommunityConn
 	if !conf.Options.FullSyncExecutorDebug {
-		if toConn, err = utils.NewMongoCommunityConn(toUrl, utils.VarMongoConnectModePrimary, true,
-			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, conf.Options.TunnelMongoSslRootCaFile); err != nil {
+		if toConn, err = utils.NewMongoCommunityConnWithTLS(toUrl, utils.VarMongoConnectModePrimary, true,
+			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, conf.Options.TunnelTLSConfig()); err != nil {
 			return err
 		}
 		defer toConn.Close()
@@ -151,7 +151,7 @@ func (coordinator *ReplicationCoordinator) startDocumentReplication() (err error
 	// target.
 	if !conf.Options.FullSyncExecutorDebug && conf.Options.SyncMode == utils.VarSyncModeAll && toConn != nil {
 		tsNamespaces, err := docsyncer.TimeSeriesNamespacesInScope(
-			coordinator.RealSourceFullSync, nsSet, conf.Options.MongoSslRootCaFile)
+			coordinator.RealSourceFullSync, nsSet, conf.Options.SourceTLSConfig())
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func (coordinator *ReplicationCoordinator) startDocumentReplication() (err error
 	// index sync or any data write, both of which would otherwise implicitly
 	// create an ordinary collection on the target (#993, #995)
 	if err := docsyncer.StartCreateDestSpecialCollections(coordinator.RealSourceFullSync, nsSet,
-		toConn, trans, conf.Options.MongoSslRootCaFile); err != nil {
+		toConn, trans, conf.Options.SourceTLSConfig()); err != nil {
 		return err
 	}
 

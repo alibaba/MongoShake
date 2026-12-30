@@ -13,7 +13,7 @@ import (
 
 func TestDocumentReaderResumeQueryPreservesPieceRange(t *testing.T) {
 	lastReadID := bson.RawValue{Type: bson.TypeInt64, Value: []byte{100, 0, 0, 0, 0, 0, 0, 0}}
-	reader := NewDocumentReader(0, "", utils.NS{}, "sk", "k000000", "k000999", "")
+	reader := NewDocumentReader(0, "", utils.NS{}, "sk", "k000000", "k000999", utils.MongoTLSConfig{})
 	reader.lastReadID = lastReadID
 
 	resumeQuery := reader.resumeQuery()
@@ -54,7 +54,7 @@ func TestDocumentReaderResumeQueryUsesIDForAllReaderModes(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			reader := NewDocumentReader(0, "", utils.NS{}, test.key, test.start, test.end, "")
+			reader := NewDocumentReader(0, "", utils.NS{}, test.key, test.start, test.end, utils.MongoTLSConfig{})
 			reader.lastReadID = lastReadID
 			assert.Equal(t, test.resume, reader.resumeQuery())
 			assert.Equal(t, test.query, reader.query)
@@ -67,7 +67,7 @@ func TestDocumentReaderStoresIndependentRawID(t *testing.T) {
 	assert.NoError(t, err)
 	expected := append([]byte(nil), bson.Raw(doc).Lookup("_id").Value...)
 
-	reader := NewDocumentReader(0, "", utils.NS{}, "", nil, nil, "")
+	reader := NewDocumentReader(0, "", utils.NS{}, "", nil, nil, utils.MongoTLSConfig{})
 	reader.setLastReadID(bson.Raw(doc))
 	for index := range doc {
 		doc[index] = 0

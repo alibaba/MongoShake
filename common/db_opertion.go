@@ -139,10 +139,14 @@ func GetOldestTimestampByConn(conn *MongoCommunityConn) (int64, error) {
 }
 
 func GetNewestTimestampByUrl(url string, fromMongoS bool, connectMode string, sslRootFile string) (int64, error) {
+	return GetNewestTimestampByUrlWithTLS(url, fromMongoS, connectMode, MongoTLSConfig{RootCAFile: sslRootFile})
+}
+
+func GetNewestTimestampByUrlWithTLS(url string, fromMongoS bool, connectMode string, tlsConfig MongoTLSConfig) (int64, error) {
 	var conn *MongoCommunityConn
 	var err error
-	if conn, err = NewMongoCommunityConn(url, connectMode, true,
-		ReadWriteConcernDefault, ReadWriteConcernDefault, sslRootFile); conn == nil || err != nil {
+	if conn, err = NewMongoCommunityConnWithTLS(url, connectMode, true,
+		ReadWriteConcernDefault, ReadWriteConcernDefault, tlsConfig); conn == nil || err != nil {
 		return 0, err
 	}
 	defer conn.Close()
@@ -155,14 +159,18 @@ func GetNewestTimestampByUrl(url string, fromMongoS bool, connectMode string, ss
 }
 
 func GetOldestTimestampByUrl(url string, fromMongoS bool, connectMode string, sslRootFile string) (int64, error) {
+	return GetOldestTimestampByUrlWithTLS(url, fromMongoS, connectMode, MongoTLSConfig{RootCAFile: sslRootFile})
+}
+
+func GetOldestTimestampByUrlWithTLS(url string, fromMongoS bool, connectMode string, tlsConfig MongoTLSConfig) (int64, error) {
 	if fromMongoS {
 		return 0, nil
 	}
 
 	var conn *MongoCommunityConn
 	var err error
-	if conn, err = NewMongoCommunityConn(url, connectMode, true,
-		ReadWriteConcernDefault, ReadWriteConcernDefault, sslRootFile); conn == nil || err != nil {
+	if conn, err = NewMongoCommunityConnWithTLS(url, connectMode, true,
+		ReadWriteConcernDefault, ReadWriteConcernDefault, tlsConfig); conn == nil || err != nil {
 		return 0, err
 	}
 	defer conn.Close()
@@ -197,9 +205,9 @@ func timestampQueryMonitor(sourceURL, connectMode string) *event.CommandMonitor 
 	}}
 }
 
-func getTimestampRangeByURL(source *MongoSource, sslRootFile, connectMode string) (int64, int64, error) {
-	conn, err := newMongoCommunityConnWithMonitor(source.URL, connectMode, true,
-		ReadWriteConcernDefault, ReadWriteConcernDefault, sslRootFile,
+func getTimestampRangeByURL(source *MongoSource, tlsConfig MongoTLSConfig, connectMode string) (int64, int64, error) {
+	conn, err := newMongoCommunityConnWithMonitorTLS(source.URL, connectMode, true,
+		ReadWriteConcernDefault, ReadWriteConcernDefault, tlsConfig,
 		timestampQueryMonitor(source.URL, connectMode))
 	if err != nil {
 		return 0, 0, err
@@ -227,6 +235,11 @@ func getTimestampRangeByURL(source *MongoSource, sslRootFile, connectMode string
 // different members, so this aligns the node class, not the exact node.
 func GetAllTimestamp(sources []*MongoSource, connectMode string, sslRootFile string) (map[string]TimestampNode, int64,
 	int64, int64, int64, error) {
+	return GetAllTimestampWithTLS(sources, connectMode, MongoTLSConfig{RootCAFile: sslRootFile})
+}
+
+func GetAllTimestampWithTLS(sources []*MongoSource, connectMode string, tlsConfig MongoTLSConfig) (map[string]TimestampNode, int64,
+	int64, int64, int64, error) {
 	smallestNew := int64(math.MaxInt64)
 	biggestNew := int64(0)
 	smallestOld := int64(math.MaxInt64)
@@ -234,7 +247,7 @@ func GetAllTimestamp(sources []*MongoSource, connectMode string, sslRootFile str
 	tsMap := make(map[string]TimestampNode)
 
 	for _, src := range sources {
-		newest, oldest, err := getTimestampRangeByURL(src, sslRootFile, connectMode)
+		newest, oldest, err := getTimestampRangeByURL(src, tlsConfig, connectMode)
 		if err != nil {
 			return nil, 0, 0, 0, 0, err
 		} else if newest == 0 {
@@ -444,10 +457,14 @@ func ListTimeSeriesNamespaces(conn *MongoCommunityConn, filterFunc func(name str
 // @map[string][]string: db->collection map. e.g., "a"->[]string{"b", "c"}
 // @error: error info
 func GetDbNamespace(url string, filterFunc func(name string) bool, sslRootFile string) ([]NS, map[string][]string, error) {
+	return GetDbNamespaceWithTLS(url, filterFunc, MongoTLSConfig{RootCAFile: sslRootFile})
+}
+
+func GetDbNamespaceWithTLS(url string, filterFunc func(name string) bool, tlsConfig MongoTLSConfig) ([]NS, map[string][]string, error) {
 	var err error
 	var conn *MongoCommunityConn
-	if conn, err = NewMongoCommunityConn(url, VarMongoConnectModePrimary, true,
-		ReadWriteConcernLocal, ReadWriteConcernDefault, sslRootFile); conn == nil || err != nil {
+	if conn, err = NewMongoCommunityConnWithTLS(url, VarMongoConnectModePrimary, true,
+		ReadWriteConcernLocal, ReadWriteConcernDefault, tlsConfig); conn == nil || err != nil {
 		return nil, nil, err
 	}
 	defer conn.Close()
@@ -504,9 +521,14 @@ func GetDbNamespace(url string, filterFunc func(name string) bool, sslRootFile s
 // @error: error info
 func GetAllNamespace(sources []*MongoSource, filterFunc func(name string) bool,
 	sslRootFile string) (map[NS]struct{}, map[string][]string, error) {
+	return GetAllNamespaceWithTLS(sources, filterFunc, MongoTLSConfig{RootCAFile: sslRootFile})
+}
+
+func GetAllNamespaceWithTLS(sources []*MongoSource, filterFunc func(name string) bool,
+	tlsConfig MongoTLSConfig) (map[NS]struct{}, map[string][]string, error) {
 	nsSet := make(map[NS]struct{})
 	for _, src := range sources {
-		nsList, _, err := GetDbNamespace(src.URL, filterFunc, sslRootFile)
+		nsList, _, err := GetDbNamespaceWithTLS(src.URL, filterFunc, tlsConfig)
 		if err != nil {
 			return nil, nil, err
 		}

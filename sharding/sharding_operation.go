@@ -32,9 +32,9 @@ const (
 func GetBalancerStatusByUrl(csUrl string) (bool, error) {
 	var conn *utils.MongoCommunityConn
 	var err error
-	if conn, err = utils.NewMongoCommunityConn(csUrl, utils.VarMongoConnectModePrimary, true,
+	if conn, err = utils.NewMongoCommunityConnWithTLS(csUrl, utils.VarMongoConnectModePrimary, true,
 		utils.ReadWriteConcernMajority, utils.ReadWriteConcernDefault,
-		conf.Options.MongoSslRootCaFile); conn == nil || err != nil {
+		conf.Options.SourceTLSConfig()); conn == nil || err != nil {
 		return true, err
 	}
 	defer conn.Close()
@@ -182,8 +182,8 @@ func (idx *collectionIndex) resolve(chunkNs string, chunkUUID primitive.Binary) 
 func GetChunkMapByUrl(csUrl string) (ShardingChunkMap, error) {
 	var conn *utils.MongoCommunityConn
 	var err error
-	if conn, err = utils.NewMongoCommunityConn(csUrl, utils.VarMongoConnectModePrimary, true,
-		utils.ReadWriteConcernMajority, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile); conn == nil || err != nil {
+	if conn, err = utils.NewMongoCommunityConnWithTLS(csUrl, utils.VarMongoConnectModePrimary, true,
+		utils.ReadWriteConcernMajority, utils.ReadWriteConcernDefault, conf.Options.SourceTLSConfig()); conn == nil || err != nil {
 		return nil, err
 	}
 	defer conn.Close()

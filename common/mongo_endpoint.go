@@ -24,17 +24,33 @@ func MongoEndpointHosts(rawURL string) ([]string, bool) {
 
 	hosts := make([]string, 0, len(cs.Hosts))
 	for _, host := range cs.Hosts {
-		normalized := strings.ToLower(strings.TrimSpace(host))
-		if normalized == "" {
+		normalized, ok := normalizeMongoHost(host, cs.Scheme)
+		if !ok {
 			return nil, false
-		}
-		if cs.Scheme == connstring.SchemeMongoDB {
-			normalized = withDefaultMongoPort(normalized)
 		}
 		hosts = append(hosts, normalized)
 	}
 	sort.Strings(hosts)
 	return hosts, true
+}
+
+func normalizeMongoHost(host, scheme string) (string, bool) {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return "", false
+	}
+	if isUnixSocketHost(host) {
+		return host, true
+	}
+	normalized := strings.ToLower(host)
+	if scheme == connstring.SchemeMongoDB {
+		normalized = withDefaultMongoPort(normalized)
+	}
+	return normalized, true
+}
+
+func isUnixSocketHost(host string) bool {
+	return strings.HasPrefix(strings.TrimSpace(host), "/")
 }
 
 func withDefaultMongoPort(host string) string {

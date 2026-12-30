@@ -88,8 +88,8 @@ func (cui *CheckUniqueIndexExistsJob) innerRun() error {
 		if source == nil {
 			return errors.New(formatExtraJobConnectError(cui.Name(), source, errors.New("nil source")))
 		}
-		conn, err := utils.NewMongoCommunityConn(source.URL, utils.VarMongoConnectModeSecondaryPreferred, true,
-			utils.ReadWriteConcernMajority, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+		conn, err := utils.NewMongoCommunityConnWithTLS(source.URL, utils.VarMongoConnectModeSecondaryPreferred, true,
+			utils.ReadWriteConcernMajority, utils.ReadWriteConcernDefault, conf.Options.SourceTLSConfig())
 		if err != nil {
 			// Run() treats any error as fatal, which is the point: this job only exists
 			// to abort a shard_by_object_id configuration that a unique index makes

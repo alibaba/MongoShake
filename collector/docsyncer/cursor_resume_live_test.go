@@ -88,7 +88,7 @@ func TestCursorResumeAfterKillCursors(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			reader := NewDocumentReader(0, unit_test_common.TestUrl,
 				utils.NS{Database: cursorResumeLiveDatabase, Collection: cursorResumeLiveCollection},
-				test.key, test.start, test.end, "")
+				test.key, test.start, test.end, utils.MongoTLSConfig{})
 			ids := readDocumentsAfterCursorKills(t, reader, database, cursorResumeLiveCollection, test.killAfterRead)
 
 			require.Len(t, ids, test.expectedCount)

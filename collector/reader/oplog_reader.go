@@ -342,10 +342,10 @@ func (or *OplogReader) EnsureNetwork() (err error) {
 			or.conn.Close()
 		}
 		// reconnect
-		if or.conn, err = utils.NewMongoCommunityConn(or.src, conf.Options.MongoConnectMode, true,
+		if or.conn, err = utils.NewMongoCommunityConnWithTLS(or.src, conf.Options.MongoConnectMode, true,
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault,
-			conf.Options.MongoSslRootCaFile); or.conn == nil || err != nil {
-			err = fmt.Errorf("oplog_reader reconnect mongo instance [%s] error. %s", or.src, err.Error())
+			conf.Options.SourceTLSConfig()); or.conn == nil || err != nil {
+			err = fmt.Errorf("oplog_reader reconnect mongo instance [%s] error. %s", utils.SafeMongoTargetForURL(or.src), err.Error())
 			return err
 		}
 	}
@@ -392,7 +392,7 @@ func (or *OplogReader) EnsureNetwork() (err error) {
 			or.query, findOptions)
 	}
 	if or.oplogsCursor == nil || err != nil {
-		err = fmt.Errorf("oplog_reader Find mongo instance [%s] error. %s", or.src, err.Error())
+		err = fmt.Errorf("oplog_reader Find mongo instance [%s] error. %s", utils.SafeMongoTargetForURL(or.src), err.Error())
 		l.Logger.Warnf("oplog_reader failed err[%v] or.query[%v]", err, or.query)
 		return err
 	}
@@ -589,8 +589,8 @@ func (or *OplogReader) getPrimaryNewestTimestamp() (int64, error) {
 	if addr == "" {
 		return 0, errors.New("no primary in isMaster response (election in progress, or a loadBalanced/standalone source)")
 	}
-	ts, err := utils.GetNewestTimestampByUrl(primaryProbeURL(or.src, addr), false,
-		utils.VarMongoConnectModeStandalone, conf.Options.MongoSslRootCaFile)
+	ts, err := utils.GetNewestTimestampByUrlWithTLS(primaryProbeURL(or.src, addr), false,
+		utils.VarMongoConnectModeStandalone, conf.Options.SourceTLSConfig())
 	if err != nil {
 		return 0, fmt.Errorf("probe primary %s: %w", addr, err)
 	}
@@ -612,34 +612,69 @@ func primaryProbeURL(src, addr string) string {
 		rest = rest[at+1:]
 	}
 	hostPart := rest
-	path := "/"
-	if h, _, ok := strings.Cut(rest, "?"); ok {
+	rawQuery := ""
+	if h, q, ok := strings.Cut(rest, "?"); ok {
 		hostPart = h
+		rawQuery = q
 	}
+	path := "/"
 	if slash := strings.Index(hostPart, "/"); slash != -1 {
 		path = hostPart[slash:]
+		hostPart = hostPart[:slash]
 	}
-	query := url.Values{}
-	rawFallback := ""
-	if _, rawQuery, ok := strings.Cut(rest, "?"); ok {
-		// the driver splits options on both '&' and ';'; mirror that before
-		// parsing, and never silently drop options the main path would keep
-		if parsed, err := url.ParseQuery(strings.ReplaceAll(rawQuery, ";", "&")); err == nil {
-			query = parsed
-		} else {
-			rawFallback = rawQuery
+	if hostPart == "" {
+		hostPart = addr
+	}
+	return "mongodb://" + userInfo + addr + path + "?" + rewriteProbeQuery(rawQuery)
+}
+
+func rewriteProbeQuery(rawQuery string) string {
+	var kept []string
+	var seps []byte
+	for i := 0; i <= len(rawQuery); {
+		j := i
+		for j < len(rawQuery) && rawQuery[j] != '&' && rawQuery[j] != ';' {
+			j++
 		}
+		segment := rawQuery[i:j]
+		if segment != "" && !isProbeTopologyOption(segment) {
+			var sep byte = '&'
+			if i > 0 {
+				sep = rawQuery[i-1]
+			}
+			kept = append(kept, segment)
+			seps = append(seps, sep)
+		}
+		if j >= len(rawQuery) {
+			break
+		}
+		i = j + 1
 	}
-	query.Del("directConnection")
-	query.Del("replicaSet")
-	query.Del("connect")
-	query.Del("loadBalanced")
-	query.Set("directConnection", "true")
-	suffix := "?" + query.Encode()
-	if rawFallback != "" {
-		suffix = "?" + rawFallback
+	var b strings.Builder
+	for i, segment := range kept {
+		if i > 0 {
+			b.WriteByte(seps[i])
+		}
+		b.WriteString(segment)
 	}
-	return "mongodb://" + userInfo + addr + path + suffix
+	if b.Len() > 0 {
+		b.WriteByte('&')
+	}
+	b.WriteString("directConnection=true")
+	return b.String()
+}
+
+func isProbeTopologyOption(segment string) bool {
+	keyRaw, _, _ := strings.Cut(segment, "=")
+	key, err := url.QueryUnescape(keyRaw)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(key) {
+	case "directconnection", "replicaset", "connect", "loadbalanced":
+		return true
+	}
+	return false
 }
 
 // get oldest oplog

@@ -128,35 +128,35 @@ func (coordinator *ReplicationCoordinator) sanitizeMongoDB() error {
 
 	// try to connect CheckpointStorage
 	checkpointStorageUrl := conf.Options.CheckpointStorageUrl
-	if conn, err = utils.NewMongoCommunityConn(checkpointStorageUrl, utils.VarMongoConnectModePrimary, true,
+	if conn, err = utils.NewMongoCommunityConnWithTLS(checkpointStorageUrl, utils.VarMongoConnectModePrimary, true,
 		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault,
-		conf.Options.CheckpointStorageRootCAFile()); conn == nil || !conn.IsGood() || err != nil {
+		conf.Options.CheckpointTLSConfig()); conn == nil || !conn.IsGood() || err != nil {
 		if conn != nil {
 			conn.Close()
 		}
 		if err == nil {
-			err = fmt.Errorf("checkpoint storage[%v] is not reachable", utils.BlockMongoUrlPassword(checkpointStorageUrl, "***"))
+			err = fmt.Errorf("checkpoint storage[%v] is not reachable", utils.SafeMongoTargetForURL(checkpointStorageUrl))
 		}
 		l.Logger.Criticalf("Connect checkpointStorageUrl[%v] error[%v]. Please add primary node into 'mongo_urls' "+
-			"if 'context.storage.url' is empty", checkpointStorageUrl, err)
+			"if 'context.storage.url' is empty", utils.SafeMongoTargetForURL(checkpointStorageUrl), err)
 		return err
 	}
 	conn.Close()
 
 	for i, src := range coordinator.MongoD {
-		if conn, err = utils.NewMongoCommunityConn(src.URL, conf.Options.MongoConnectMode, true,
+		if conn, err = utils.NewMongoCommunityConnWithTLS(src.URL, conf.Options.MongoConnectMode, true,
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault,
-			conf.Options.MongoSslRootCaFile); conn == nil || !conn.IsGood() || err != nil {
+			conf.Options.SourceTLSConfig()); conn == nil || !conn.IsGood() || err != nil {
 			if conn != nil {
 				conn.Close()
 			}
 			if err == nil {
-				err = fmt.Errorf("mongo server[%v] is not reachable", utils.BlockMongoUrlPassword(src.URL, "***"))
+				err = fmt.Errorf("mongo server[%v] is not reachable", utils.SafeMongoTargetForURL(src.URL))
 			}
 
 			l.Logger.Criticalf("Connect mongo server error. %v, url : %s. "+
 				"See https://github.com/alibaba/MongoShake/wiki/FAQ"+
-				"#q-how-to-solve-the-oplog-tailer-initialize-failed-no-reachable-servers-error", err, src.URL)
+				"#q-how-to-solve-the-oplog-tailer-initialize-failed-no-reachable-servers-error", err, utils.SafeMongoTargetForURL(src.URL))
 			return err
 		}
 
@@ -208,14 +208,14 @@ func (coordinator *ReplicationCoordinator) sanitizeMongoDB() error {
 	// MongoD, but its collection metadata is what decides the routing
 	if scanUniqueIndex && scanUniqueIndexErr == nil && coordinator.MongoS != nil &&
 		conf.Options.IncrSyncMongoFetchMethod != utils.VarIncrSyncMongoFetchMethodOplog {
-		conn, err = utils.NewMongoCommunityConn(coordinator.MongoS.URL, conf.Options.MongoConnectMode, true,
-			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+		conn, err = utils.NewMongoCommunityConnWithTLS(coordinator.MongoS.URL, conf.Options.MongoConnectMode, true,
+			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.SourceTLSConfig())
 		if err != nil || conn == nil || !conn.IsGood() {
 			if conn != nil {
 				conn.Close()
 			}
 			scanUniqueIndexErr = fmt.Errorf("connect mongos source[%v] failed: %v",
-				utils.BlockMongoUrlPassword(coordinator.MongoS.URL, "***"), err)
+				utils.SafeMongoTargetForURL(coordinator.MongoS.URL), err)
 		} else {
 			nsList, scanErr := conn.ListUniqueIndexNamespaces(utils.GetListCollectionQueryCondition(conn))
 			conn.Close()
@@ -290,8 +290,8 @@ func (coordinator *ReplicationCoordinator) serializeDocumentOplog(fullBeginTs in
 	// get current newest timestamp
 	var fullFinishTs, oldestTs int64
 	if conf.Options.SpecialSourceDBFlag != utils.VarSpecialSourceDBFlagAliyunServerless && len(coordinator.MongoD) > 0 {
-		_, fullFinishTs, _, oldestTs, _, err = utils.GetAllTimestamp(coordinator.MongoD,
-			conf.Options.MongoConnectMode, conf.Options.MongoSslRootCaFile)
+		_, fullFinishTs, _, oldestTs, _, err = utils.GetAllTimestampWithTLS(coordinator.MongoD,
+			conf.Options.MongoConnectMode, conf.Options.SourceTLSConfig())
 		if err != nil {
 			return fmt.Errorf("get full sync finish timestamp failed[%v]", err)
 		}
@@ -356,8 +356,8 @@ func (coordinator *ReplicationCoordinator) parallelDocumentOplog(fullBeginTs int
 	var fullFinishTs int64
 	if conf.Options.SpecialSourceDBFlag != utils.VarSpecialSourceDBFlagAliyunServerless && len(coordinator.MongoD) > 0 {
 		var err error
-		_, fullFinishTs, _, _, _, err = utils.GetAllTimestamp(coordinator.MongoD,
-			conf.Options.MongoConnectMode, conf.Options.MongoSslRootCaFile)
+		_, fullFinishTs, _, _, _, err = utils.GetAllTimestampWithTLS(coordinator.MongoD,
+			conf.Options.MongoConnectMode, conf.Options.SourceTLSConfig())
 		if err != nil {
 			return fmt.Errorf("get full sync finish timestamp failed[%v]", err)
 		}

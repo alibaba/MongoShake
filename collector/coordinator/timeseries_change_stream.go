@@ -43,9 +43,9 @@ func timeSeriesUnsupportedByChangeStream(sources []*utils.MongoSource) []string 
 	var found []string
 	seen := make(map[string]bool)
 	for _, src := range sources {
-		conn, err := utils.NewMongoCommunityConn(src.URL, conf.Options.MongoConnectMode, true,
+		conn, err := utils.NewMongoCommunityConnWithTLS(src.URL, conf.Options.MongoConnectMode, true,
 			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault,
-			conf.Options.MongoSslRootCaFile)
+			conf.Options.SourceTLSConfig())
 		if conn == nil || err != nil {
 			l.Logger.Warnf("cannot check source[%s] for time-series collections: %v", src, err)
 			continue

@@ -40,7 +40,7 @@ func TestDocumentReaderFieldProjection(t *testing.T) {
 		db + ".c1": {"a": {}, "profile": {}},
 	}
 
-	reader := NewDocumentReader(0, testMongoAddress, ns, "", nil, nil, "")
+	reader := NewDocumentReader(0, testMongoAddress, ns, "", nil, nil, utils.MongoTLSConfig{})
 	defer reader.Close()
 
 	doc, err := reader.NextDoc()
@@ -87,7 +87,7 @@ func TestDocumentReaderFieldExclusion(t *testing.T) {
 		db + ".c1": {"big": {}},
 	}
 
-	reader := NewDocumentReader(0, testMongoAddress, ns, "", nil, nil, "")
+	reader := NewDocumentReader(0, testMongoAddress, ns, "", nil, nil, utils.MongoTLSConfig{})
 	defer reader.Close()
 
 	doc, err := reader.NextDoc()
