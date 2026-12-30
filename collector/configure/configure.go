@@ -28,9 +28,9 @@ type Configuration struct {
 	MongoUrls                                  []string `config:"mongo_urls"`
 	MongoCsUrl                                 string   `config:"mongo_cs_url"`
 	MongoSUrl                                  string   `config:"mongo_s_url"`
-	MongoSslRootCaFile                         string   `config:"mongo_ssl_root_ca_file"` // add v2.6.2
-	MongoSslClientCertFile                     string   `config:"mongo_ssl_client_cert_file"`
-	MongoSslClientKeyFile                      string   `config:"mongo_ssl_client_key_file"`
+	MongoSslRootCaFile                         string   `config:"mongo_ssl_root_ca_file"`     // add v2.6.2
+	MongoSslClientCertFile                     string   `config:"mongo_ssl_client_cert_file"` // add v2.8.10
+	MongoSslClientKeyFile                      string   `config:"mongo_ssl_client_key_file"`  // add v2.8.10
 	MongoConnectMode                           string   `config:"mongo_connect_mode"`
 	Tunnel                                     string   `config:"tunnel"`
 	TunnelAddress                              []string `config:"tunnel.address"`
@@ -43,9 +43,9 @@ type Configuration struct {
 	TunnelKafkaVersion                         string   `config:"tunnel.kafka.version"`                    // add v2.8.9
 	KafkaProducerMaxMessage                    int      `config:"tunnel.kafka.producer.max_message_bytes"` // add v2.8.7
 	TunnelJsonFormat                           string   `config:"tunnel.json.format"`
-	TunnelMongoSslRootCaFile                   string   `config:"tunnel.mongo_ssl_root_ca_file"` // add v2.6.2
-	TunnelMongoSslClientCertFile               string   `config:"tunnel.mongo_ssl_client_cert_file"`
-	TunnelMongoSslClientKeyFile                string   `config:"tunnel.mongo_ssl_client_key_file"`
+	TunnelMongoSslRootCaFile                   string   `config:"tunnel.mongo_ssl_root_ca_file"`     // add v2.6.2
+	TunnelMongoSslClientCertFile               string   `config:"tunnel.mongo_ssl_client_cert_file"` // add v2.8.10
+	TunnelMongoSslClientKeyFile                string   `config:"tunnel.mongo_ssl_client_key_file"`  // add v2.8.10
 	FilterOpTypes                              []string `config:"filter.op_types"`
 	FilterNamespaceBlack                       []string `config:"filter.namespace.black"`
 	FilterNamespaceWhite                       []string `config:"filter.namespace.white"`
@@ -55,9 +55,9 @@ type Configuration struct {
 	CheckpointStorageUrl                       string   `config:"checkpoint.storage.url"`
 	CheckpointStorageDb                        string   `config:"checkpoint.storage.db"`
 	CheckpointStorageCollection                string   `config:"checkpoint.storage.collection"`
-	CheckpointStorageUrlMongoSslRootCaFile     string   `config:"checkpoint.storage.url.mongo_ssl_root_ca_file"` // add v2.6.2
-	CheckpointStorageUrlMongoSslClientCertFile string   `config:"checkpoint.storage.url.mongo_ssl_client_cert_file"`
-	CheckpointStorageUrlMongoSslClientKeyFile  string   `config:"checkpoint.storage.url.mongo_ssl_client_key_file"`
+	CheckpointStorageUrlMongoSslRootCaFile     string   `config:"checkpoint.storage.url.mongo_ssl_root_ca_file"`     // add v2.6.2
+	CheckpointStorageUrlMongoSslClientCertFile string   `config:"checkpoint.storage.url.mongo_ssl_client_cert_file"` // add v2.8.10
+	CheckpointStorageUrlMongoSslClientKeyFile  string   `config:"checkpoint.storage.url.mongo_ssl_client_key_file"`  // add v2.8.10
 	CheckpointStartPosition                    int64    `config:"checkpoint.start_position" type:"date"`
 	TransformNamespace                         []string `config:"transform.namespace"`
 	SpecialSourceDBFlag                        string   `config:"special.source.db.flag" type:"string"` // add v2.4.20
