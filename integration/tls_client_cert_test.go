@@ -24,6 +24,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -44,6 +45,7 @@ import (
 	"testing"
 	"time"
 
+	utils "github.com/alibaba/MongoShake/v2/common"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -66,13 +68,23 @@ const (
 )
 
 type tlsItCerts struct {
-	dir     string
-	ca      string
-	server  string
-	src     string
-	tgt     string
-	ckpt    string
-	keyfile string
+	dir       string
+	ca        string // server CA trusted by clients and configured as root CA
+	server    string
+	src       string
+	tgt       string
+	ckpt      string
+	srcTrust  string // CA bundle accepted by the source server
+	tgtTrust  string // CA bundle accepted by the target server
+	ckptTrust string // CA bundle accepted by the checkpoint server
+	keyfile   string
+}
+
+type tlsItCA struct {
+	cert *x509.Certificate
+	key  *ecdsa.PrivateKey
+	der  []byte
+	path string
 }
 
 func tlsItDocker(t *testing.T, args ...string) {
@@ -104,32 +116,40 @@ func tlsItNewCerts(t *testing.T) tlsItCerts {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	caKey, caErr := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	err = caErr
-	if err != nil {
-		t.Fatal(err)
-	}
-	caTmpl := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "tls-it-ca"},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(24 * time.Hour),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-	}
-	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	caCert, err := x509.ParseCertificate(caDER)
-	if err != nil {
-		t.Fatal(err)
-	}
-	caPath := filepath.Join(dir, "ca.pem")
-	tlsItWritePEM(t, caPath, caDER, nil, 0o644)
 
-	issue := func(serial int64, cn string, server bool) string {
+	makeCA := func(name string, serial int64) tlsItCA {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := &x509.Certificate{
+			SerialNumber:          big.NewInt(serial),
+			Subject:               pkix.Name{CommonName: name},
+			NotBefore:             time.Now().Add(-time.Hour),
+			NotAfter:              time.Now().Add(24 * time.Hour),
+			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+			BasicConstraintsValid: true,
+			IsCA:                  true,
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, name+".pem")
+		tlsItWritePEM(t, path, der, nil, 0o644)
+		return tlsItCA{cert: cert, key: key, der: der, path: path}
+	}
+
+	serverCA := makeCA("ca-server", 1)
+	srcCA := makeCA("ca-source", 2)
+	tgtCA := makeCA("ca-target", 3)
+	ckptCA := makeCA("ca-checkpoint", 4)
+
+	issue := func(signer tlsItCA, serial int64, cn string, server bool) string {
 		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
 			t.Fatal(err)
@@ -149,7 +169,7 @@ func tlsItNewCerts(t *testing.T) tlsItCerts {
 		} else {
 			tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
 		}
-		der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &key.PublicKey, caKey)
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, signer.cert, &key.PublicKey, signer.key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,13 +186,30 @@ func tlsItNewCerts(t *testing.T) tlsItCerts {
 		return path
 	}
 
+	bundle := func(name string, cas ...tlsItCA) string {
+		var buf bytes.Buffer
+		for _, ca := range cas {
+			if err := pem.Encode(&buf, &pem.Block{Type: "CERTIFICATE", Bytes: ca.der}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
 	certs := tlsItCerts{
-		dir:    dir,
-		ca:     caPath,
-		server: issue(2, "localhost", true),
-		src:    issue(3, tlsItSrcCN, false),
-		tgt:    issue(4, "CN=mongoshake-target-client", false),
-		ckpt:   issue(5, "CN=mongoshake-checkpoint-client", false),
+		dir:       dir,
+		ca:        serverCA.path,
+		server:    issue(serverCA, 10, "localhost", true),
+		src:       issue(srcCA, 11, tlsItSrcCN, false),
+		tgt:       issue(tgtCA, 12, "mongoshake-target-client", false),
+		ckpt:      issue(ckptCA, 13, "mongoshake-checkpoint-client", false),
+		srcTrust:  bundle("trust-source.pem", serverCA, srcCA),
+		tgtTrust:  bundle("trust-target.pem", serverCA, tgtCA),
+		ckptTrust: bundle("trust-checkpoint.pem", serverCA, ckptCA),
 	}
 	raw := make([]byte, 756)
 	if _, err := rand.Read(raw); err != nil {
@@ -219,7 +256,7 @@ func tlsItDial(t *testing.T, uri string, certs tlsItCerts, clientPEM string) *mo
 	return client
 }
 
-func tlsItWaitReachable(t *testing.T, port int, certs tlsItCerts) {
+func tlsItWaitReachable(t *testing.T, port int, certs tlsItCerts, clientPEM string) {
 	t.Helper()
 	uri := fmt.Sprintf("mongodb://127.0.0.1:%d/?tls=true&directConnection=true", port)
 	deadline := time.Now().Add(90 * time.Second)
@@ -227,7 +264,7 @@ func tlsItWaitReachable(t *testing.T, port int, certs tlsItCerts) {
 	for time.Now().Before(deadline) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		client, err := mongo.Connect(ctx,
-			options.Client().ApplyURI(uri).SetTLSConfig(tlsItTLSConfig(t, certs, certs.src)))
+			options.Client().ApplyURI(uri).SetTLSConfig(tlsItTLSConfig(t, certs, clientPEM)))
 		if err == nil {
 			err = client.Database("admin").RunCommand(ctx, bson.D{{"hello", 1}}).Err()
 			_ = client.Disconnect(context.Background())
@@ -242,7 +279,7 @@ func tlsItWaitReachable(t *testing.T, port int, certs tlsItCerts) {
 	t.Fatalf("port %d never reachable: %v", port, last)
 }
 
-func tlsItStartNode(t *testing.T, name string, port int, replSet string, certs tlsItCerts, mechanisms string) {
+func tlsItStartNode(t *testing.T, name string, port int, replSet string, certs tlsItCerts, mechanisms, trustCA string) {
 	t.Helper()
 	dataDir, err := os.MkdirTemp("/tmp", "mshake-tls-it-data-")
 	if err != nil {
@@ -256,7 +293,7 @@ func tlsItStartNode(t *testing.T, name string, port int, replSet string, certs t
 		"-v", certs.dir + ":/certs:ro", "-v", dataDir + ":/data/db", tlsItImage,
 		"--bind_ip", "127.0.0.1", "--port", fmt.Sprint(port), "--auth",
 		"--tlsMode", "requireTLS", "--tlsCertificateKeyFile", "/certs/server.pem",
-		"--tlsCAFile", "/certs/ca.pem",
+		"--tlsCAFile", trustCA,
 		"--setParameter", "authenticationMechanisms=" + mechanisms,
 	}
 	if replSet != "" {
@@ -266,10 +303,10 @@ func tlsItStartNode(t *testing.T, name string, port int, replSet string, certs t
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
 }
 
-func tlsItInitReplSet(t *testing.T, port int, replSet string, certs tlsItCerts) {
+func tlsItInitReplSet(t *testing.T, port int, replSet string, certs tlsItCerts, clientPEM string) {
 	t.Helper()
 	uri := fmt.Sprintf("mongodb://127.0.0.1:%d/?tls=true&directConnection=true", port)
-	client := tlsItDial(t, uri, certs, certs.src)
+	client := tlsItDial(t, uri, certs, clientPEM)
 	cmd := bson.D{{"replSetInitiate", bson.M{
 		"_id": replSet,
 		"members": bson.A{bson.M{
@@ -296,10 +333,10 @@ func tlsItInitReplSet(t *testing.T, port int, replSet string, certs tlsItCerts) 
 	t.Fatalf("replSet %s never became primary: %v", replSet, last)
 }
 
-func tlsItCreateAdmin(t *testing.T, port int, certs tlsItCerts) {
+func tlsItCreateAdmin(t *testing.T, port int, certs tlsItCerts, clientPEM string) {
 	t.Helper()
 	uri := fmt.Sprintf("mongodb://127.0.0.1:%d/?tls=true&directConnection=true", port)
-	client := tlsItDial(t, uri, certs, certs.src)
+	client := tlsItDial(t, uri, certs, clientPEM)
 	cmd := bson.D{
 		{"createUser", tlsItAdmin},
 		{"pwd", tlsItPass},
@@ -429,6 +466,106 @@ func tlsItWaitDocCount(t *testing.T, p *collectorProc, client *mongo.Client, db,
 	t.Fatalf("target collection %s.%s never reached %d documents", db, coll, want)
 }
 
+func tlsItOplogTs(t *testing.T, src *mongo.Client, id interface{}) int64 {
+	t.Helper()
+	var rec struct {
+		Ts primitive.Timestamp `bson:"ts"`
+	}
+	opts := options.FindOne().SetSort(bson.D{{Key: "$natural", Value: -1}})
+	err := src.Database("local").Collection("oplog.rs").FindOne(context.Background(),
+		bson.M{"ns": tlsItDB + "." + tlsItColl, "op": "i", "o._id": id}, opts).Decode(&rec)
+	if err != nil {
+		t.Fatalf("read oplog timestamp for _id=%v: %v", id, err)
+	}
+	return utils.TimeStampToInt64(rec.Ts)
+}
+
+func tlsItWaitCheckpointAtLeast(t *testing.T, p *collectorProc, ckpt *mongo.Client, name string, want int64, timeout time.Duration) int64 {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	var last int64
+	for time.Now().Before(deadline) {
+		var doc struct {
+			Name string `bson:"name"`
+			Ckpt int64  `bson:"ckpt"`
+		}
+		err := ckpt.Database("mongoshake").Collection(tlsItCkptColl).
+			FindOne(context.Background(), bson.M{"name": name}).Decode(&doc)
+		if err == nil {
+			last = doc.Ckpt
+			if doc.Ckpt >= want {
+				return doc.Ckpt
+			}
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if p != nil {
+		p.dumpLog(t)
+	}
+	t.Fatalf("checkpoint %q never reached %d (last=%d)", name, want, last)
+	return 0
+}
+
+type tlsItElection struct {
+	PID       int   `bson:"pid"`
+	Heartbeat int64 `bson:"heartbeat"`
+}
+
+func tlsItReadElection(t *testing.T, ckpt *mongo.Client) (tlsItElection, bool) {
+	t.Helper()
+	var doc tlsItElection
+	err := ckpt.Database("mongoshake").Collection("election").
+		FindOne(context.Background(), bson.M{}).Decode(&doc)
+	if err != nil {
+		return doc, false
+	}
+	return doc, true
+}
+
+func tlsItWaitElectionHeartbeatAfter(t *testing.T, ckpt *mongo.Client, after int64, timeout time.Duration) bool {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if doc, ok := tlsItReadElection(t, ckpt); ok && doc.Heartbeat > after {
+			return true
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return false
+}
+
+func tlsItWaitElectionPIDChange(t *testing.T, ckpt *mongo.Client, oldPID int, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if doc, ok := tlsItReadElection(t, ckpt); ok && doc.PID != oldPID {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Fatalf("quorum election pid never changed from %d", oldPID)
+}
+
+func tlsItOverrideConf(t *testing.T, path string, values map[string]string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := string(raw)
+	for key, value := range values {
+		re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `\s*=.*$`)
+		replacement := strings.ReplaceAll(key+" = "+value, "$", "$$")
+		if !re.MatchString(conf) {
+			t.Fatalf("config key %s not present", key)
+		}
+		conf = re.ReplaceAllString(conf, replacement)
+	}
+	if err := os.WriteFile(path, []byte(conf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTLSClientCertificateThreeEndpoints(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
@@ -437,17 +574,17 @@ func TestTLSClientCertificateThreeEndpoints(t *testing.T) {
 		t.Skipf("docker daemon not usable: %v\n%s", err, out)
 	}
 	certs := tlsItNewCerts(t)
-	tlsItStartNode(t, "mshake-tls-src", tlsItSrcPort, tlsItSrcRS, certs, "SCRAM-SHA-256,MONGODB-X509")
-	tlsItStartNode(t, "mshake-tls-tgt", tlsItTgtPort, "", certs, "SCRAM-SHA-256")
-	tlsItStartNode(t, "mshake-tls-ckpt", tlsItCkptPort, tlsItCkptRS, certs, "SCRAM-SHA-256")
-	for _, port := range []int{tlsItSrcPort, tlsItTgtPort, tlsItCkptPort} {
-		tlsItWaitReachable(t, port, certs)
-	}
-	tlsItInitReplSet(t, tlsItSrcPort, tlsItSrcRS, certs)
-	tlsItInitReplSet(t, tlsItCkptPort, tlsItCkptRS, certs)
-	tlsItCreateAdmin(t, tlsItSrcPort, certs)
-	tlsItCreateAdmin(t, tlsItTgtPort, certs)
-	tlsItCreateAdmin(t, tlsItCkptPort, certs)
+	tlsItStartNode(t, "mshake-tls-src", tlsItSrcPort, tlsItSrcRS, certs, "SCRAM-SHA-256,MONGODB-X509", "/certs/"+filepath.Base(certs.srcTrust))
+	tlsItStartNode(t, "mshake-tls-tgt", tlsItTgtPort, "", certs, "SCRAM-SHA-256", "/certs/"+filepath.Base(certs.tgtTrust))
+	tlsItStartNode(t, "mshake-tls-ckpt", tlsItCkptPort, tlsItCkptRS, certs, "SCRAM-SHA-256", "/certs/"+filepath.Base(certs.ckptTrust))
+	tlsItWaitReachable(t, tlsItSrcPort, certs, certs.src)
+	tlsItWaitReachable(t, tlsItTgtPort, certs, certs.tgt)
+	tlsItWaitReachable(t, tlsItCkptPort, certs, certs.ckpt)
+	tlsItInitReplSet(t, tlsItSrcPort, tlsItSrcRS, certs, certs.src)
+	tlsItInitReplSet(t, tlsItCkptPort, tlsItCkptRS, certs, certs.ckpt)
+	tlsItCreateAdmin(t, tlsItSrcPort, certs, certs.src)
+	tlsItCreateAdmin(t, tlsItTgtPort, certs, certs.tgt)
+	tlsItCreateAdmin(t, tlsItCkptPort, certs, certs.ckpt)
 	tlsItCreateX509User(t, certs)
 
 	srcClient := tlsItDial(t, fmt.Sprintf("mongodb://%s:%s@127.0.0.1:%d/?tls=true&directConnection=true&authSource=admin",
@@ -478,44 +615,27 @@ func TestTLSClientCertificateThreeEndpoints(t *testing.T) {
 	// quorum election document must exist and checkpoint must persist
 	deadline := time.Now().Add(60 * time.Second)
 	var electionBefore int64
+	var electionPID int
 	for time.Now().Before(deadline) {
-		var doc bson.M
-		err := ckptClient.Database("mongoshake").Collection("election").
-			FindOne(context.Background(), bson.M{}).Decode(&doc)
-		if err == nil {
-			if hb, ok := doc["heartbeat"].(int64); ok {
-				electionBefore = hb
-				break
-			}
+		if doc, ok := tlsItReadElection(t, ckptClient); ok && doc.Heartbeat > 0 {
+			electionBefore = doc.Heartbeat
+			electionPID = doc.PID
+			break
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
 	if electionBefore == 0 {
-		p := proc
-		p.dumpLog(t)
+		proc.dumpLog(t)
 		t.Fatal("quorum election document was not created")
 	}
 	tlsItWaitLog(t, proc, "Record new checkpoint in MongoDB success", 90*time.Second)
+	ckptBefore := tlsItWaitCheckpointAtLeast(t, proc, ckptClient, tlsItSrcRS, 1, 60*time.Second)
 
 	// restart the checkpoint store: checkpoint and quorum clients must recover
-	// and continue processing a new source write.
+	// and persist the oplog position after a new source write.
 	tlsItDocker(t, "restart", "mshake-tls-ckpt")
-	tlsItWaitReachable(t, tlsItCkptPort, certs)
-	deadline = time.Now().Add(60 * time.Second)
-	recovered := false
-	for time.Now().Before(deadline) {
-		var doc bson.M
-		err := ckptClient.Database("mongoshake").Collection("election").
-			FindOne(context.Background(), bson.M{}).Decode(&doc)
-		if err == nil {
-			if hb, ok := doc["heartbeat"].(int64); ok && hb > electionBefore {
-				recovered = true
-				break
-			}
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	if !recovered {
+	tlsItWaitReachable(t, tlsItCkptPort, certs, certs.ckpt)
+	if !tlsItWaitElectionHeartbeatAfter(t, ckptClient, electionBefore, 60*time.Second) {
 		proc.dumpLog(t)
 		t.Fatal("quorum election heartbeat did not resume after checkpoint restart")
 	}
@@ -524,7 +644,74 @@ func TestTLSClientCertificateThreeEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	tlsItWaitDocCount(t, proc, tgtClient, tlsItDB, tlsItColl, 4, 90*time.Second)
+	// The persisted checkpoint is flushed when the next batch is consumed,
+	// after the previous batch has been acknowledged by the target writers,
+	// and it stays below a still-pending batch. Two follow-up writes make the
+	// durable checkpoint cover doc4 without waiting for the filter-only flush.
+	for i, id := range []int{41, 42} {
+		if _, err := srcClient.Database(tlsItDB).Collection(tlsItColl).InsertOne(context.Background(),
+			bson.M{"_id": id, "v": "flush-ckpt4"}); err != nil {
+			t.Fatal(err)
+		}
+		tlsItWaitDocCount(t, proc, tgtClient, tlsItDB, tlsItColl, int64(5+i), 90*time.Second)
+	}
+	doc4Ts := tlsItOplogTs(t, srcClient, 4)
+	ckptAfter := tlsItWaitCheckpointAtLeast(t, proc, ckptClient, tlsItSrcRS, doc4Ts, 90*time.Second)
+	if ckptAfter <= ckptBefore {
+		proc.dumpLog(t)
+		t.Fatalf("checkpoint did not advance after restart: before=%d after=%d doc4Ts=%d", ckptBefore, ckptAfter, doc4Ts)
+	}
+
+	// A fresh collector process must build new checkpoint and quorum sessions
+	// from the configured certificates and resume from the persisted checkpoint.
+	oldPID := electionPID
+	if doc, ok := tlsItReadElection(t, ckptClient); ok {
+		oldPID = doc.PID
+	}
 	proc.kill()
+	proc = startCollector(t, confPath, logDir)
+	tlsItWaitElectionPIDChange(t, ckptClient, oldPID, 90*time.Second)
+	if _, err := srcClient.Database(tlsItDB).Collection(tlsItColl).InsertOne(context.Background(),
+		bson.M{"_id": 5, "v": "new-session"}); err != nil {
+		t.Fatal(err)
+	}
+	tlsItWaitDocCount(t, proc, tgtClient, tlsItDB, tlsItColl, 7, 90*time.Second)
+	for i, id := range []int{51, 52} {
+		if _, err := srcClient.Database(tlsItDB).Collection(tlsItColl).InsertOne(context.Background(),
+			bson.M{"_id": id, "v": "flush-ckpt5"}); err != nil {
+			t.Fatal(err)
+		}
+		tlsItWaitDocCount(t, proc, tgtClient, tlsItDB, tlsItColl, int64(8+i), 90*time.Second)
+	}
+	doc5Ts := tlsItOplogTs(t, srcClient, 5)
+	tlsItWaitCheckpointAtLeast(t, proc, ckptClient, tlsItSrcRS, doc5Ts, 90*time.Second)
+	proc.kill()
+
+	// negative: wrong-role certificates must fail on their isolated server trust
+	// stores; the direct target probe fails before full sync starts.
+	wrongTgtLog := t.TempDir()
+	wrongTgtConf := tlsItWriteCollectorConf(t, wrongTgtLog, certs, true, false)
+	tlsItOverrideConf(t, wrongTgtConf, map[string]string{
+		"tunnel.mongo_ssl_client_cert_file": certs.src,
+		"tunnel.mongo_ssl_client_key_file":  certs.src,
+	})
+	wrongTgt := startCollector(t, wrongTgtConf, wrongTgtLog)
+	t.Cleanup(func() { wrongTgt.kill() })
+	tlsItWaitLog(t, wrongTgt, "connect target tunnel mongodb", 60*time.Second)
+	wrongTgt.kill()
+
+	// negative: substituting the source certificate for the independent
+	// checkpoint role must fail the checkpoint probe as well.
+	wrongCkptLog := t.TempDir()
+	wrongCkptConf := tlsItWriteCollectorConf(t, wrongCkptLog, certs, true, false)
+	tlsItOverrideConf(t, wrongCkptConf, map[string]string{
+		"checkpoint.storage.url.mongo_ssl_client_cert_file": certs.src,
+		"checkpoint.storage.url.mongo_ssl_client_key_file":  certs.src,
+	})
+	wrongCkpt := startCollector(t, wrongCkptConf, wrongCkptLog)
+	t.Cleanup(func() { wrongCkpt.kill() })
+	tlsItWaitLog(t, wrongCkpt, "Connect checkpointStorageUrl", 60*time.Second)
+	wrongCkpt.kill()
 
 	// negative: omitting the independent checkpoint role certificate must not
 	// silently start; the startup checkpoint probe must fail.
