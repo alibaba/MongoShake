@@ -112,7 +112,7 @@ func BecomeMasterWithContext(ctx context.Context, uri string, db string) error {
 		}
 		retry--
 	}
-	return fmt.Errorf("unreachable master election mongo %s", uri)
+	return fmt.Errorf("unreachable master election mongo %s", utils.SafeMongoTargetForURL(uri))
 }
 
 // errSessionClose signals the outer loop to rebuild the session and retry,
@@ -209,14 +209,15 @@ func competeMasterCtx(ctx context.Context, coll *mongo.Collection) bool {
 }
 
 func buildQuorumClientOptions(encoded string) (*options.ClientOptions, error) {
-	opts := options.Client().ApplyURI(encoded).SetReadPreference(readpref.Primary()).
+	tlsConfig := conf.Options.CheckpointTLSConfig()
+	workingURL, originalTLSEnabled, err := utils.PrepareMongoTLS(encoded, tlsConfig)
+	if err != nil {
+		return nil, err
+	}
+	opts := options.Client().ApplyURI(workingURL).SetReadPreference(readpref.Primary()).
 		SetConnectTimeout(20 * time.Minute)
-	if rootCAFile := conf.Options.CheckpointStorageRootCAFile(); rootCAFile != "" {
-		tlsCfg, err := utils.MergeTLSConfigWithRootCA(opts.TLSConfig, rootCAFile)
-		if err != nil {
-			return nil, err
-		}
-		opts.SetTLSConfig(tlsCfg)
+	if err := utils.ApplyMongoTLS(opts, originalTLSEnabled, tlsConfig); err != nil {
+		return nil, err
 	}
 	return opts, nil
 }

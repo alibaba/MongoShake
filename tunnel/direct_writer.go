@@ -23,10 +23,10 @@ func (writer *DirectWriter) Prepare() bool {
 	nimo.AssertTrue(len(writer.RemoteAddrs) > 0, "RemoteAddrs must > 0")
 
 	first := writer.RemoteAddrs[0]
-	conn, err := utils.NewMongoCommunityConn(first, utils.VarMongoConnectModeSecondaryPreferred, true,
-		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.TunnelMongoSslRootCaFile)
+	conn, err := utils.NewMongoCommunityConnWithTLS(first, utils.VarMongoConnectModeSecondaryPreferred, true,
+		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.TunnelTLSConfig())
 	if err != nil {
-		l.Logger.Criticalf("target mongo server[%s] connect failed: %s", first, err.Error())
+		l.Logger.Criticalf("target mongo server[%s] connect failed: %s", utils.SafeMongoTargetForURL(first), err.Error())
 		return false
 	}
 	conn.Close()

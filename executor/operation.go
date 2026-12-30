@@ -32,9 +32,9 @@ func (exec *Executor) ensureConnection() bool {
 			exec.dropConnection()
 		}
 
-		if conn, err := utils.NewMongoCommunityConn(exec.MongoUrl, utils.VarMongoConnectModePrimary, true,
+		if conn, err := utils.NewMongoCommunityConnWithTLS(exec.MongoUrl, utils.VarMongoConnectModePrimary, true,
 			utils.ReadWriteConcernDefault, writeConcern,
-			conf.Options.TunnelMongoSslRootCaFile); err != nil {
+			conf.Options.TunnelTLSConfig()); err != nil {
 
 			l.Logger.Criticalf("Connect to mongo cluster failed. %v", err)
 			return false

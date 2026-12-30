@@ -19,9 +19,9 @@ import (
 
 // DocumentSplitter pre-split the big collection into several pieces
 type DocumentSplitter struct {
-	src           string   // source mongo address url
-	sslRootCaFile string   // source root ca ssl
-	ns            utils.NS // namespace
+	src           string               // source mongo address url
+	tlsConfig     utils.MongoTLSConfig // source tls config
+	ns            utils.NS             // namespace
 	client        *utils.MongoCommunityConn
 	readerChan    chan *DocumentReader // reader chan
 	pieceByteSize uint64               // each piece max byte size
@@ -35,18 +35,18 @@ type SplitVectorResult struct {
 	SplitKeys []bson.Raw `bson:"splitKeys"`
 }
 
-func NewDocumentSplitter(src, sslRootCaFile string, ns utils.NS) *DocumentSplitter {
+func NewDocumentSplitter(src string, tlsConfig utils.MongoTLSConfig, ns utils.NS) *DocumentSplitter {
 	ds := &DocumentSplitter{
-		src:           src,
-		sslRootCaFile: sslRootCaFile,
-		ns:            ns,
+		src:       src,
+		tlsConfig: tlsConfig,
+		ns:        ns,
 	}
 
 	// create connection
 	var err error
 	// disable timeout
-	ds.client, err = utils.NewMongoCommunityConn(ds.src, conf.Options.MongoConnectMode, false,
-		utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, sslRootCaFile)
+	ds.client, err = utils.NewMongoCommunityConnWithTLS(ds.src, conf.Options.MongoConnectMode, false,
+		utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, tlsConfig)
 	if err != nil {
 		l.Logger.Errorf("splitter[%s] connection mongo[%v] failed[%v]", ds,
 			utils.BlockMongoUrlPassword(ds.src, "***"), err)
@@ -109,7 +109,7 @@ func (ds *DocumentSplitter) Run() error {
 	// disable split
 	if conf.Options.FullSyncReaderParallelThread <= 1 {
 		l.Logger.Infof("splitter[%s] disable split or no need", ds)
-		ds.readerChan <- NewDocumentReader(0, ds.src, ds.ns, "", nil, nil, ds.sslRootCaFile)
+		ds.readerChan <- NewDocumentReader(0, ds.src, ds.ns, "", nil, nil, ds.tlsConfig)
 		l.Logger.Infof("splitter[%s] exits", ds)
 		return nil
 	}
@@ -120,7 +120,7 @@ func (ds *DocumentSplitter) Run() error {
 	// source's free space (#993). Read the whole collection as a single piece.
 	if ds.isTimeSeries {
 		l.Logger.Infof("splitter[%s] is a time-series collection, give up parallel fetching", ds)
-		ds.readerChan <- NewDocumentReader(0, ds.src, ds.ns, "", nil, nil, ds.sslRootCaFile)
+		ds.readerChan <- NewDocumentReader(0, ds.src, ds.ns, "", nil, nil, ds.tlsConfig)
 		l.Logger.Infof("splitter[%s] exits", ds)
 		return nil
 	}
@@ -129,7 +129,7 @@ func (ds *DocumentSplitter) Run() error {
 	if !ds.checkIndexKeyTypeConsistency() {
 		l.Logger.Warnf("splitter[%s] detected mixed types on index key [%s], give up parallel fetching",
 			ds, conf.Options.FullSyncReaderParallelIndex)
-		ds.readerChan <- NewDocumentReader(0, ds.src, ds.ns, "", nil, nil, ds.sslRootCaFile)
+		ds.readerChan <- NewDocumentReader(0, ds.src, ds.ns, "", nil, nil, ds.tlsConfig)
 		return nil
 	}
 
@@ -150,7 +150,7 @@ func (ds *DocumentSplitter) Run() error {
 	// if failed, do not panic, run single thread fetching
 	if err != nil {
 		l.Logger.Warnf("splitter[%s] run splitVector failed[%v], give up parallel fetching", ds, err)
-		ds.readerChan <- NewDocumentReader(0, ds.src, ds.ns, "", nil, nil, ds.sslRootCaFile)
+		ds.readerChan <- NewDocumentReader(0, ds.src, ds.ns, "", nil, nil, ds.tlsConfig)
 		l.Logger.Infof("splitter[%s] exits", ds)
 		return nil
 	}
@@ -184,7 +184,7 @@ func (ds *DocumentSplitter) Run() error {
 
 			l.Logger.Infof("splitter[%s] piece[%d] create reader with boundary(%v, %v]", ds, cnt, start, val)
 			// inject new DocumentReader into channel
-			ds.readerChan <- NewDocumentReader(cnt, ds.src, ds.ns, key, start, val, ds.sslRootCaFile)
+			ds.readerChan <- NewDocumentReader(cnt, ds.src, ds.ns, key, start, val, ds.tlsConfig)
 
 			// new start
 			start = val
@@ -194,7 +194,7 @@ func (ds *DocumentSplitter) Run() error {
 			if i == len(res.SplitKeys)-1 {
 				l.Logger.Infof("splitter[%s] piece[%d] create reader with boundary(%v, INF)", ds, cnt, start)
 				// inject new DocumentReader into channel
-				ds.readerChan <- NewDocumentReader(cnt, ds.src, ds.ns, key, start, nil, ds.sslRootCaFile)
+				ds.readerChan <- NewDocumentReader(cnt, ds.src, ds.ns, key, start, nil, ds.tlsConfig)
 			}
 		}
 
@@ -204,7 +204,7 @@ func (ds *DocumentSplitter) Run() error {
 	}
 
 	l.Logger.Warnf("splitter[%s] give up parallel fetching", ds)
-	ds.readerChan <- NewDocumentReader(0, ds.src, ds.ns, "", nil, nil, ds.sslRootCaFile)
+	ds.readerChan <- NewDocumentReader(0, ds.src, ds.ns, "", nil, nil, ds.tlsConfig)
 	l.Logger.Infof("splitter[%s] exits", ds)
 
 	l.Logger.Infof("splitter[%s] exits", ds)
@@ -307,9 +307,9 @@ func parseDocKeyValue(x interface{}) (string, interface{}, error) {
 // DocumentReader is the reader for single piece
 type DocumentReader struct {
 	// source mongo address url
-	src           string
-	ns            utils.NS
-	sslRootCaFile string // source root ca ssl
+	src       string
+	ns        utils.NS
+	tlsConfig utils.MongoTLSConfig // source tls config
 
 	// mongo document reader
 	client      *utils.MongoCommunityConn
@@ -333,7 +333,7 @@ type DocumentReader struct {
 
 // NewDocumentReader creates reader with mongodb url
 func NewDocumentReader(id int, src string, ns utils.NS, key string, start, end interface{},
-	sslRootCaFile string) *DocumentReader {
+	tlsConfig utils.MongoTLSConfig) *DocumentReader {
 	q := make(bson.M)
 	if start != nil || end != nil {
 		innerQ := make(bson.M)
@@ -349,13 +349,13 @@ func NewDocumentReader(id int, src string, ns utils.NS, key string, start, end i
 	ctx := context.Background()
 
 	return &DocumentReader{
-		id:            id,
-		src:           src,
-		ns:            ns,
-		sslRootCaFile: sslRootCaFile,
-		query:         q,
-		key:           key,
-		ctx:           ctx,
+		id:        id,
+		src:       src,
+		ns:        ns,
+		tlsConfig: tlsConfig,
+		query:     q,
+		key:       key,
+		ctx:       ctx,
 	}
 }
 
@@ -444,8 +444,8 @@ func (reader *DocumentReader) ensureNetwork() (err error) {
 
 	if reader.client == nil {
 		l.Logger.Infof("reader[%s] client is empty, create one", reader.String())
-		reader.client, err = utils.NewMongoCommunityConn(reader.src, conf.Options.MongoConnectMode, true,
-			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+		reader.client, err = utils.NewMongoCommunityConnWithTLS(reader.src, conf.Options.MongoConnectMode, true,
+			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, reader.tlsConfig)
 		if err != nil {
 			return err
 		}

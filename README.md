@@ -119,6 +119,39 @@ If a connection fails with `server certificate chain verification failed`,
 check that the bundle chains to the server certificate, that the certificate is
 not expired, and that it carries the ServerAuth extended key usage.
 
+## Client certificates
+
+Client certificates can also be configured directly, paired with the CA options
+above:
+
+- `mongo_ssl_client_cert_file` / `mongo_ssl_client_key_file` for source
+  connections
+- `tunnel.mongo_ssl_client_cert_file` / `tunnel.mongo_ssl_client_key_file`
+  for the MongoDB direct tunnel target (not Kafka)
+- `checkpoint.storage.url.mongo_ssl_client_cert_file` /
+  `checkpoint.storage.url.mongo_ssl_client_key_file` for MongoDB checkpoint
+  access, probing and quorum
+
+The certificate and key must be set together and must be unencrypted PEM files;
+a combined PEM can be referenced by both options. Configuring a client
+certificate fails fast when the corresponding connection URI already declares
+one (`tlsCertificateKeyFile` or the separate cert/key options), including an
+empty or unreadable declaration. Existing behavior is unchanged when these
+options are unset. Configured certificates enable TLS for that role even when
+the URI omits `tls=true`; remove any misleading `tls=false` from the URI. They
+do not change authentication: mTLS with SCRAM still authenticates with SCRAM,
+and X.509 users keep `authMechanism=MONGODB-X509&authSource=$external` in the
+URI.
+
+Checkpoint identity follows the same endpoint matching as the CA fallback: an
+explicit checkpoint certificate pair wins; a checkpoint URI with its own client
+certificate uses the URI identity instead of inheriting; an explicit checkpoint
+CA blocks automatic inheritance. When the checkpoint points at a source endpoint
+and neither an explicit checkpoint identity nor CA is set, the source
+certificate is inherited only when the source and checkpoint use the same TCP
+dial topology and compatible server verification (URI CA files must match
+unless a configured CA is already in effect).
+
 # Shake series tool
 ---
 We also provide some tools for synchronization in Shake series.<br>

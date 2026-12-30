@@ -178,7 +178,7 @@ func (spec destCollectionSpec) mismatchMessage(toNS utils.NS, docType string) st
 // fills the disk and is what makes the two sides report different counts. This
 // must therefore run after the optional drop and before index sync and data sync.
 func StartCreateDestSpecialCollections(sources []*utils.MongoSource, nsSet map[utils.NS]struct{},
-	toConn *utils.MongoCommunityConn, nsTrans *transform.NamespaceTransform, sslRootFile string) error {
+	toConn *utils.MongoCommunityConn, nsTrans *transform.NamespaceTransform, tlsConfig utils.MongoTLSConfig) error {
 	if conf.Options.FullSyncExecutorDebug {
 		l.Logger.Infof("full_sync.executor.debug set, no need to create time-series or capped collections")
 		return nil
@@ -195,8 +195,8 @@ func StartCreateDestSpecialCollections(sources []*utils.MongoSource, nsSet map[u
 
 	handled := make(map[string]struct{}, len(nsSet))
 	for _, src := range sources {
-		fromConn, err := utils.NewMongoCommunityConn(src.URL, utils.VarMongoConnectModePrimary, true,
-			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, sslRootFile)
+		fromConn, err := utils.NewMongoCommunityConnWithTLS(src.URL, utils.VarMongoConnectModePrimary, true,
+			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, tlsConfig)
 		if err != nil {
 			return fmt.Errorf("connect to source mongodb[%s] for time-series and capped collections failed: %v",
 				utils.BlockMongoUrlPassword(src.URL, "***"), err)
@@ -236,7 +236,7 @@ func StartCreateDestSpecialCollections(sources []*utils.MongoSource, nsSet map[u
 // insert whose source bucket overlaps the full-scan window can be counted twice
 // and never hits an _id duplicate check.
 func TimeSeriesNamespacesInScope(sources []*utils.MongoSource, nsSet map[utils.NS]struct{},
-	sslRootFile string) ([]utils.NS, error) {
+	tlsConfig utils.MongoTLSConfig) ([]utils.NS, error) {
 	if len(nsSet) == 0 {
 		return nil, nil
 	}
@@ -246,8 +246,8 @@ func TimeSeriesNamespacesInScope(sources []*utils.MongoSource, nsSet map[utils.N
 	}
 	dbSpecs := make(map[string][]destCollectionSpec)
 	for _, src := range sources {
-		fromConn, err := utils.NewMongoCommunityConn(src.URL, utils.VarMongoConnectModePrimary, true,
-			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, sslRootFile)
+		fromConn, err := utils.NewMongoCommunityConnWithTLS(src.URL, utils.VarMongoConnectModePrimary, true,
+			utils.ReadWriteConcernLocal, utils.ReadWriteConcernDefault, tlsConfig)
 		if err != nil {
 			return nil, fmt.Errorf("connect to source mongodb[%s] for time-series scope check failed: %v",
 				utils.SafeMongoTargetForURL(src.URL), err)
@@ -465,10 +465,10 @@ func StartNamespaceSpecSyncForSharding(csUrl string, toConn *utils.MongoCommunit
 
 	var fromConn *utils.MongoCommunityConn
 	var err error
-	if fromConn, err = utils.NewMongoCommunityConn(csUrl, utils.VarMongoConnectModePrimary, true,
+	if fromConn, err = utils.NewMongoCommunityConnWithTLS(csUrl, utils.VarMongoConnectModePrimary, true,
 		utils.ReadWriteConcernMajority, utils.ReadWriteConcernDefault,
-		conf.Options.MongoSslRootCaFile); err != nil {
-		l.Logger.Infof("connect to [%s] failed. err[%v]", csUrl, err)
+		conf.Options.SourceTLSConfig()); err != nil {
+		l.Logger.Infof("connect to [%s] failed. err[%v]", utils.SafeMongoTargetForURL(csUrl), err)
 		return err
 	}
 	defer fromConn.Close()
@@ -604,8 +604,8 @@ func StartIndexSync(indexMap map[utils.NS][]bson.D, toUrl string,
 			defer wg.Done()
 			var conn *utils.MongoCommunityConn
 			var err error
-			conn, err = utils.NewMongoCommunityConn(toUrl, utils.VarMongoConnectModePrimary, true,
-				utils.ReadWriteConcernLocal, utils.ReadWriteConcernMajority, conf.Options.TunnelMongoSslRootCaFile)
+			conn, err = utils.NewMongoCommunityConnWithTLS(toUrl, utils.VarMongoConnectModePrimary, true,
+				utils.ReadWriteConcernLocal, utils.ReadWriteConcernMajority, conf.Options.TunnelTLSConfig())
 			if err != nil {
 				l.Logger.Errorf("write index but create client fail: %v", err)
 				return
@@ -765,8 +765,8 @@ func (syncer *DBSyncer) Start() (syncError error) {
 	filterList := filter.NewDocFilterList()
 
 	// get all namespace
-	nsList, _, err := utils.GetDbNamespace(syncer.FromMongoUrl, filterList.IterateFilter,
-		conf.Options.MongoSslRootCaFile)
+	nsList, _, err := utils.GetDbNamespaceWithTLS(syncer.FromMongoUrl, filterList.IterateFilter,
+		conf.Options.SourceTLSConfig())
 	if err != nil {
 		return err
 	}
@@ -838,13 +838,13 @@ func (syncer *DBSyncer) Start() (syncError error) {
 // start sync single collection
 func (syncer *DBSyncer) collectionSync(collExecutorId int, ns utils.NS, toNS utils.NS) error {
 	// writer
-	colExecutor := NewCollectionExecutor(collExecutorId, syncer.ToMongoUrl, toNS, syncer, conf.Options.TunnelMongoSslRootCaFile)
+	colExecutor := NewCollectionExecutor(collExecutorId, syncer.ToMongoUrl, toNS, syncer, conf.Options.TunnelTLSConfig())
 	if err := colExecutor.Start(); err != nil {
 		return fmt.Errorf("start collectionSync failed: %v", err)
 	}
 
 	// splitter reader
-	splitter := NewDocumentSplitter(syncer.FromMongoUrl, conf.Options.MongoSslRootCaFile, ns)
+	splitter := NewDocumentSplitter(syncer.FromMongoUrl, conf.Options.SourceTLSConfig(), ns)
 	if splitter == nil {
 		return fmt.Errorf("create splitter failed")
 	}

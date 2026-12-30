@@ -128,6 +128,23 @@ func TestCheckpointStorageRootCAFile(t *testing.T) {
 			expected: "/ca/checkpoint.pem",
 		},
 		{
+			name: "default checkpoint fallback uses source CA before URL is populated",
+			config: Configuration{
+				MongoUrls:          []string{"mongodb://source-a"},
+				MongoSslRootCaFile: "/ca/source.pem",
+			},
+			expected: "/ca/source.pem",
+		},
+		{
+			name: "unix socket same name case difference still inherits source CA",
+			config: Configuration{
+				MongoUrls:            []string{"mongodb://%2Ftmp%2FFoo.sock/"},
+				CheckpointStorageUrl: "mongodb://%2Ftmp%2Ffoo.sock/",
+				MongoSslRootCaFile:   "/ca/source.pem",
+			},
+			expected: "/ca/source.pem",
+		},
+		{
 			name:     "no CA configured",
 			config:   Configuration{MongoUrls: []string{"mongodb://source-a"}, CheckpointStorageUrl: "mongodb://source-a"},
 			expected: "",

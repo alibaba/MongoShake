@@ -35,11 +35,24 @@ func NewChangeStreamConn(src string,
 	batchSize int32,
 	sourceDbVersion string,
 	sslRootFile string) (*ChangeStreamConn, error) {
+	return NewChangeStreamConnWithTLS(src, mode, fullDoc, specialDb, filterFunc, watchStartTime,
+		batchSize, sourceDbVersion, MongoTLSConfig{RootCAFile: sslRootFile})
+}
 
-	conn, err := NewMongoCommunityConn(src, mode, true, ReadWriteConcernMajority, "", sslRootFile)
+func NewChangeStreamConnWithTLS(src string,
+	mode string,
+	fullDoc bool,
+	specialDb string,
+	filterFunc func(name string) bool,
+	watchStartTime interface{},
+	batchSize int32,
+	sourceDbVersion string,
+	tlsConfig MongoTLSConfig) (*ChangeStreamConn, error) {
+
+	conn, err := NewMongoCommunityConnWithTLS(src, mode, true, ReadWriteConcernMajority, "", tlsConfig)
 	if err != nil {
 		return nil, fmt.Errorf("NewChangeStreamConn source[%v %v] build connection failed: %v",
-			src, mode, err)
+			SafeMongoTargetForURL(src), mode, err)
 	}
 
 	waitTime := changeStreamTimeout * time.Hour // hours
@@ -69,7 +82,7 @@ func NewChangeStreamConn(src string,
 
 	var csHandler *mongo.ChangeStream
 	if specialDb == VarSpecialSourceDBFlagAliyunServerless {
-		_, dbs, err := GetDbNamespace(src, filterFunc, sslRootFile)
+		_, dbs, err := GetDbNamespaceWithTLS(src, filterFunc, tlsConfig)
 		if err != nil {
 			return nil, fmt.Errorf("GetDbNamespace failed: %v", err)
 		}
@@ -94,7 +107,7 @@ func NewChangeStreamConn(src string,
 		// csHandler, err = client.Database(dbList[0]).Collection("serverless-shake-fake-collection").Watch(ctx, mongo.Pipeline{}, ops)
 		if err != nil {
 			conn.Close()
-			return nil, fmt.Errorf("client[%v] create change stream handler failed[%v]", src, err)
+			return nil, fmt.Errorf("client[%v] create change stream handler failed[%v]", SafeMongoTargetForURL(src), err)
 		}
 	} else {
 		l.Logger.Infof("new change stream with options: %v", printCsOption(ops))
@@ -102,8 +115,8 @@ func NewChangeStreamConn(src string,
 		csHandler, err = conn.Client.Watch(conn.ctx, mongo.Pipeline{}, ops)
 		if err != nil {
 			conn.Close()
-			l.Logger.Errorf("client[%v] create change stream handler failed[%v]", src, err)
-			return nil, fmt.Errorf("client[%v] create change stream handler failed[%v]", src, err)
+			l.Logger.Errorf("client[%v] create change stream handler failed[%v]", SafeMongoTargetForURL(src), err)
+			return nil, fmt.Errorf("client[%v] create change stream handler failed[%v]", SafeMongoTargetForURL(src), err)
 		}
 	}
 

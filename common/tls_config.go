@@ -5,7 +5,81 @@ import (
 	"crypto/x509"
 	"fmt"
 	"io/ioutil"
+
+	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/x/mongo/driver/connstring"
 )
+
+// MongoTLSConfig carries the configured TLS identity and CA bundle for one
+// connection role. ClientCertificate is loaded once during startup validation.
+type MongoTLSConfig struct {
+	RootCAFile        string
+	ClientCertificate *tls.Certificate
+}
+
+// PrepareMongoTLS inspects the encoded URI for a configured client identity and,
+// when the URI has no TLS option and no configured CA will enable TLS, rewrites
+// only the TLS switch tokens so ApplyURI builds the driver TLS config.
+func PrepareMongoTLS(encodedURL string, tlsConfig MongoTLSConfig) (string, bool, error) {
+	if tlsConfig.ClientCertificate == nil {
+		return encodedURL, false, nil
+	}
+	declarations, err := scanEncodedClientDeclarations(encodedURL)
+	if err != nil {
+		return "", false, err
+	}
+	if declarations.ClientCertificate || declarations.ClientKeyPassword {
+		return "", false, fmt.Errorf("configured client certificate conflicts with client certificate options in the MongoDB URI")
+	}
+	cs, err := connstring.ParseAndValidate(encodedURL)
+	if err != nil {
+		return "", false, fmt.Errorf("invalid MongoDB URI options: %s", MongoURIValidationReason(err))
+	}
+	originalTLSEnabled := cs.SSL
+	if !originalTLSEnabled && tlsConfig.RootCAFile == "" {
+		rewritten, err := enableTLSInMongoURI(encodedURL)
+		if err != nil {
+			return "", false, err
+		}
+		return rewritten, originalTLSEnabled, nil
+	}
+	return encodedURL, originalTLSEnabled, nil
+}
+
+// ApplyMongoTLS installs the configured CA and client certificate onto clientOps
+// without cloning away URI-loaded identity or the server verification settings
+// that were effective for the original URI.
+func ApplyMongoTLS(clientOps *options.ClientOptions, originalTLSEnabled bool, tlsConfig MongoTLSConfig) error {
+	if tlsConfig.RootCAFile != "" {
+		merged, err := MergeTLSConfigWithRootCA(clientOps.TLSConfig, tlsConfig.RootCAFile)
+		if err != nil {
+			return fmt.Errorf("load rootCaFile[%v] failed: %v", tlsConfig.RootCAFile, err)
+		}
+		clientOps.SetTLSConfig(merged)
+	}
+	if tlsConfig.ClientCertificate == nil {
+		return nil
+	}
+
+	var cfg *tls.Config
+	if clientOps.TLSConfig != nil {
+		cfg = clientOps.TLSConfig.Clone()
+	} else {
+		cfg = &tls.Config{}
+	}
+	if !originalTLSEnabled && tlsConfig.RootCAFile == "" {
+		// The URI did not enable TLS originally, so inactive tlsInsecure /
+		// sslInsecure options must not start skipping verification just
+		// because a configured certificate enabled TLS.
+		cfg.InsecureSkipVerify = false
+		cfg.VerifyConnection = nil
+		cfg.VerifyPeerCertificate = nil
+	}
+	cfg.Certificates = []tls.Certificate{*tlsConfig.ClientCertificate}
+	cfg.GetClientCertificate = nil
+	clientOps.SetTLSConfig(cfg)
+	return nil
+}
 
 // NewChainVerifyingTLSConfig loads the CA bundle in caFile and returns a client
 // TLS config that verifies the peer certificate chain against it. Hostname

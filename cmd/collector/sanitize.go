@@ -50,6 +50,11 @@ func SanitizeOptions() error {
 		return err
 	}
 
+	// validate configured client certificates before any network probe
+	if err := conf.Options.ValidateTLSClientConfig(); err != nil {
+		return err
+	}
+
 	// check connection
 	if err := checkConnection(); err != nil {
 		return err
@@ -644,8 +649,8 @@ func checkFieldListsShardKey() error {
 			return nil
 		}
 	}
-	conn, err := utils.NewMongoCommunityConn(url, utils.VarMongoConnectModeSecondaryPreferred, true,
-		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+	conn, err := utils.NewMongoCommunityConnWithTLS(url, utils.VarMongoConnectModeSecondaryPreferred, true,
+		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.SourceTLSConfig())
 	if err != nil {
 		return fmt.Errorf("field whitelist/blacklist shard-key check: connect [%v] failed: %v",
 			utils.BlockMongoUrlPassword(url, "***"), err)
@@ -771,8 +776,8 @@ func checkFieldListsTimeseries() error {
 }
 
 func checkFieldListsTimeseriesOnSource(url string, nsSet map[string]struct{}) error {
-	conn, err := utils.NewMongoCommunityConn(url, utils.VarMongoConnectModeSecondaryPreferred, true,
-		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+	conn, err := utils.NewMongoCommunityConnWithTLS(url, utils.VarMongoConnectModeSecondaryPreferred, true,
+		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.SourceTLSConfig())
 	if err != nil {
 		return fmt.Errorf("field whitelist/blacklist timeseries check: connect [%v] failed: %v",
 			utils.BlockMongoUrlPassword(url, "***"), err)
@@ -801,8 +806,8 @@ func checkFieldListsTimeseriesOnSource(url string, nsSet map[string]struct{}) er
 func checkConnection() error {
 	// check mongo_urls
 	for _, mongo := range conf.Options.MongoUrls {
-		conn, err := utils.NewMongoCommunityConn(mongo, conf.Options.MongoConnectMode, true,
-			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+		conn, err := utils.NewMongoCommunityConnWithTLS(mongo, conf.Options.MongoConnectMode, true,
+			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.SourceTLSConfig())
 		if err != nil {
 			return fmt.Errorf("connect source mongodb[%v] failed[%v]",
 				utils.BlockMongoUrlPassword(mongo, "***"), err)
@@ -812,8 +817,8 @@ func checkConnection() error {
 
 	// check mongo_cs_url
 	if conf.Options.MongoCsUrl != "" {
-		conn, err := utils.NewMongoCommunityConn(conf.Options.MongoCsUrl, utils.VarMongoConnectModeSecondaryPreferred,
-			true, utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+		conn, err := utils.NewMongoCommunityConnWithTLS(conf.Options.MongoCsUrl, utils.VarMongoConnectModeSecondaryPreferred,
+			true, utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.SourceTLSConfig())
 		if err != nil {
 			return fmt.Errorf("connect config-server[%v] failed[%v]",
 				utils.BlockMongoUrlPassword(conf.Options.MongoCsUrl, "***"), err)
@@ -832,8 +837,8 @@ func checkConnection() error {
 		!conf.Options.IncrSyncExecutorDebug {
 		for i, mongo := range conf.Options.TunnelAddress {
 			// Probe the target like the writer; standalone pins only the source connection.
-			targetConn, err := utils.NewMongoCommunityConn(mongo, utils.VarMongoConnectModePrimary, true,
-				utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.TunnelMongoSslRootCaFile)
+			targetConn, err := utils.NewMongoCommunityConnWithTLS(mongo, utils.VarMongoConnectModePrimary, true,
+				utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.TunnelTLSConfig())
 			if err != nil {
 				return fmt.Errorf("connect target tunnel mongodb[%v] failed[%v]",
 					utils.BlockMongoUrlPassword(mongo, "***"), err)
@@ -859,8 +864,8 @@ func checkConnection() error {
 		return err
 	}
 
-	sourceConn, err := utils.NewMongoCommunityConn(source, utils.VarMongoConnectModeSecondaryPreferred, true,
-		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+	sourceConn, err := utils.NewMongoCommunityConnWithTLS(source, utils.VarMongoConnectModeSecondaryPreferred, true,
+		utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.SourceTLSConfig())
 	if err != nil {
 		return fmt.Errorf("connect source mongodb[%v] failed[%v]", utils.BlockMongoUrlPassword(source, "***"), err)
 	}
@@ -1044,18 +1049,18 @@ func checkConflict() error {
 			return err
 		}
 
-		conn, err := utils.NewMongoCommunityConn(source, utils.VarMongoConnectModeSecondaryPreferred, true,
-			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.MongoSslRootCaFile)
+		conn, err := utils.NewMongoCommunityConnWithTLS(source, utils.VarMongoConnectModeSecondaryPreferred, true,
+			utils.ReadWriteConcernDefault, utils.ReadWriteConcernDefault, conf.Options.SourceTLSConfig())
 		if err != nil {
 			return fmt.Errorf("connect source[%v] failed[%v]",
-				utils.BlockMongoUrlPassword(source, "***"), err)
+				utils.SafeMongoTargetForURL(source), err)
 		}
 		defer conn.Close()
 		if isOk, err := utils.GetAndCompareVersion(conn, utils.VarMongoVersion401, conf.Options.SourceDBVersion); err != nil {
-			return fmt.Errorf("compare source[%v] to %s failed[%v]", source, utils.VarMongoVersion401, err)
+			return fmt.Errorf("compare source[%v] to %s failed[%v]", utils.SafeMongoTargetForURL(source), utils.VarMongoVersion401, err)
 		} else if !isOk {
 			return fmt.Errorf("source[%v] version should >= %s when incr_sync.mongo_fetch_method == %v",
-				conf.Options.MongoUrls[0], utils.VarMongoVersion401, utils.VarIncrSyncMongoFetchMethodChangeStream)
+				utils.SafeMongoTargetForURL(conf.Options.MongoUrls[0]), utils.VarMongoVersion401, utils.VarIncrSyncMongoFetchMethodChangeStream)
 		}
 	} else {
 		// disable mongos if fetch method != 'change_stream'

@@ -26,8 +26,8 @@ type CollectionExecutor struct {
 	// worker id
 	id int
 	// mongo url
-	mongoUrl    string
-	sslRootFile string
+	mongoUrl  string
+	tlsConfig utils.MongoTLSConfig
 
 	ns utils.NS
 
@@ -46,13 +46,13 @@ func GenerateCollExecutorId() int {
 	return int(atomic.AddInt32(&GlobalCollExecutorId, 1))
 }
 
-func NewCollectionExecutor(id int, mongoUrl string, ns utils.NS, syncer *DBSyncer, sslRootFile string) *CollectionExecutor {
+func NewCollectionExecutor(id int, mongoUrl string, ns utils.NS, syncer *DBSyncer, tlsConfig utils.MongoTLSConfig) *CollectionExecutor {
 	return &CollectionExecutor{
-		id:          id,
-		mongoUrl:    mongoUrl,
-		sslRootFile: sslRootFile,
-		ns:          ns,
-		syncer:      syncer,
+		id:        id,
+		mongoUrl:  mongoUrl,
+		tlsConfig: tlsConfig,
+		ns:        ns,
+		syncer:    syncer,
 		// batchCount: 0,
 	}
 }
@@ -64,10 +64,10 @@ func (colExecutor *CollectionExecutor) Start() error {
 		if conf.Options.FullSyncExecutorMajorityEnable {
 			writeConcern = utils.ReadWriteConcernMajority
 		}
-		if colExecutor.conn, err = utils.NewMongoCommunityConn(colExecutor.mongoUrl,
+		if colExecutor.conn, err = utils.NewMongoCommunityConnWithTLS(colExecutor.mongoUrl,
 			utils.VarMongoConnectModePrimary, true,
 			utils.ReadWriteConcernDefault, writeConcern,
-			colExecutor.sslRootFile); err != nil {
+			colExecutor.tlsConfig); err != nil {
 			return err
 		}
 	}
