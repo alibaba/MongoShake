@@ -340,6 +340,15 @@ func TestValidateTLSClientConfigCheckpointIdentitySelection(t *testing.T) {
 		}
 	})
 
+	t.Run("dot sock versus same name with port blocks inheritance", func(t *testing.T) {
+		cfg := withSourcePair()
+		cfg.MongoUrls = []string{"mongodb://fixture.sock/"}
+		cfg.CheckpointStorageUrl = "mongodb://fixture.sock:27017/"
+		if err := cfg.ValidateTLSClientConfig(); err == nil || !strings.Contains(err.Error(), "transport types") {
+			t.Fatalf("expected driver transport rejection, got %v", err)
+		}
+	})
+
 	t.Run("empty tlsCAFile differs from omitted URI CA", func(t *testing.T) {
 		cfg := withSourcePair()
 		cfg.MongoUrls = []string{"mongodb://source-a:27017/?tls=true"}

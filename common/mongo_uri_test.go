@@ -2,7 +2,6 @@ package utils
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -91,6 +90,21 @@ func TestInspectMongoURI(t *testing.T) {
 		t.Fatalf("inactive insecure option must not be effective: %+v", inactive)
 	}
 
+	dotSocket, err := InspectMongoURI("mongodb://fixture.sock/")
+	if err != nil {
+		t.Fatalf("inspect dot-sock URI: %v", err)
+	}
+	if dotSocket.TCP {
+		t.Fatalf("driver treats a .sock suffix as a unix socket: %+v", dotSocket)
+	}
+	dotSocketPort, err := InspectMongoURI("mongodb://fixture.sock:27017/")
+	if err != nil {
+		t.Fatalf("inspect dot-sock-with-port URI: %v", err)
+	}
+	if !dotSocketPort.TCP {
+		t.Fatalf("driver treats fixture.sock:27017 as TCP: %+v", dotSocketPort)
+	}
+
 	direct, err := InspectMongoURI("mongodb://%2Ftmp%2Fmongodb.sock/?directConnection=true")
 	if err != nil {
 		t.Fatalf("inspect unix socket URI: %v", err)
@@ -161,12 +175,16 @@ func TestEnableTLSInMongoURIPreservesTokens(t *testing.T) {
 	}
 }
 
-func TestMongoEndpointHostsUnixSocket(t *testing.T) {
-	hosts, ok := MongoEndpointHosts("mongodb://%2Ftmp%2Fmongodb.sock/?directConnection=true")
+func TestMongoEndpointHostsUnixSocketCaseInsensitive(t *testing.T) {
+	upper, ok := MongoEndpointHosts("mongodb://%2Ftmp%2FFoo.sock/")
 	if !ok {
-		t.Fatal("expected unix socket URI to parse")
+		t.Fatal("expected upper-case socket URI to parse")
 	}
-	if len(hosts) != 1 || !strings.HasPrefix(hosts[0], "/") || strings.HasSuffix(hosts[0], ":27017") {
-		t.Fatalf("unix socket host must not get a TCP default port: %v", hosts)
+	lower, ok := MongoEndpointHosts("mongodb://%2Ftmp%2Ffoo.sock/")
+	if !ok {
+		t.Fatal("expected lower-case socket URI to parse")
+	}
+	if !reflect.DeepEqual(upper, lower) {
+		t.Fatalf("socket host normalization must keep #1097 case folding: %v != %v", upper, lower)
 	}
 }

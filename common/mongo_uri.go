@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"go.mongodb.org/mongo-driver/mongo/address"
 	"go.mongodb.org/mongo-driver/x/mongo/driver/connstring"
 )
 
@@ -112,14 +113,14 @@ func InspectMongoURI(rawURL string) (*MongoURIInfo, error) {
 	}
 	hosts := make([]string, 0, len(cs.Hosts))
 	for _, host := range cs.Hosts {
-		if isUnixSocketHost(host) {
+		canonical := address.Address(host).Canonicalize()
+		if canonical.Network() == "unix" {
 			info.TCP = false
 		}
-		normalized, ok := normalizeMongoHost(host, cs.Scheme)
-		if !ok {
+		if canonical == "" {
 			return nil, fmt.Errorf("invalid MongoDB host")
 		}
-		hosts = append(hosts, normalized)
+		hosts = append(hosts, string(canonical))
 	}
 	sort.Strings(hosts)
 	info.Hosts = hosts
