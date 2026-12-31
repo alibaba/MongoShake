@@ -1,3 +1,47 @@
+2026-12-31 Alibaba Cloud.
+    * version: 2.8.10
+    * REFINE: #1027, six independent fixes from the v2.8.9 release review
+    * REFINE: #1028, aggregate handled duplicate-key logs and quiet applyOps output (thanks @ccfuncy)
+    * BUGFIX: #1013, support URI query params and stop target connection churn/leaks (thanks @aitz-art)
+    * BUGFIX: #1029, wake checkpoint barriers on worker acknowledgements (thanks @ccfuncy)
+    * BUGFIX: #1030, refuse mixed duplicate/non-duplicate bulk inserts and require every write error to qualify for executor ignore (thanks @ccfuncy)
+    * BUGFIX: #1033, preserve empty transaction envelopes and reject incomplete chains (thanks @ccfuncy)
+    * IMPROVE: #1035, build release binaries with Go 1.27.3 (eMudhra CAs are distrusted; TLS 1.2 SHA-1 signatures are rejected)
+    * IMPROVE: #1035, Go 1.27 runtime defaults: container GOMAXPROCS follows the CPU limit (set GOMAXPROCS to keep the old value), TLS clients offer post-quantum key exchange (GODEBUG=tlssecpmlkem=0 restores the old ClientHello)
+    * BUGFIX: #1036, verify TLS certificate chains when a root CA file is configured
+    * BUGFIX: #1015, replay unique-index namespaces in order under shard_key=auto
+    * BUGFIX: #1039, replay DDL by namespace without the source collection uuid
+    * FEATURE: #1041, #1042, support AWS DocumentDB targets and decode legacy checkpoints
+    * BUGFIX: #1043, probe the oplog window with the configured connect mode
+    * BUGFIX: #1046, reject a lost oplog position on the first read too
+    * FEATURE: #1007, field-level (top-level) whitelist sync for full and incremental phases
+    * IMPROVE: #1047, cheap overlap-window duplicate-key handling after full sync
+    * BUGFIX: #310, apply configured full-sync TPS limit at startup (thanks @ccfuncy)
+    * REFINE: #1054, raise statement coverage from 57.5% to 78.5% and fix six defects found while testing
+    * BUGFIX: #1049, make the first-read future-position clamp effective
+    * BUGFIX: #1051, require worker-ack confirmation for DML barrier checkpoint
+    * IMPROVE: #1043, log timestamp query nodes and reuse source clients (thanks @ccfuncy)
+    * BUGFIX: #1069, recover the Pebble spool after restart and prevent missed writes during replay handoff (thanks @SisyphusSQ)
+    * IMPROVE: #1074, precompile namespace filter rules (thanks @liusf1993)
+    * BUGFIX: #1072, skip PathNotViable in the full-sync oplog window (thanks @FranzLi347)
+    * BUGFIX: #857, keep mongoshake-stat polling while mongo-shake is unreachable
+    * BUGFIX: #1076, treat namespace filter entries as literal names
+    * BUGFIX: #983, make mongoshake-stat run on Python 2 and Python 3 (thanks @hyeonghwa)
+    * BUGFIX: #1083, use target topology for the direct tunnel preflight (thanks @ccfuncy)
+    * FEATURE: #1065, add field-level blacklist to exclude known large fields
+    * BUGFIX: #1084, preserve all changes when replaying $v:2 oplog updates with array truncation (thanks @ccfuncy)
+    * REFINE: #1086, harden unit-test safety, isolate destructive fixtures and redact credentials in logs/errors
+    * FEATURE: #1087, support MongoDB 9.0 viewless time-series oplog replay
+    * BUGFIX: #1089, preserve the viewless applyOps requirement across unpacking
+    * BUGFIX: #1094, fold duplicate $v:2 modifiers and strip stayTemp on DocumentDB rename
+    * BUGFIX: #1075, preserve URI client certificates when a TLS CA file is configured
+    * FEATURE: #1096, support configured TLS client certificates for MongoDB connections
+    * FEATURE: #1070, migrate to the MongoDB Go driver v2.10.1
+    * Compatibility:
+        * Upgraded the MongoDB Go driver from v1.17.9 to v2.10.1. The minimum supported MongoDB version for both source and target is now 4.4; servers 3.6/4.0/4.2 are rejected by the driver. Users on those servers should use the support/driver-v1 branch.
+        * Building from source now requires Go 1.25.0 or newer (the go.mod go directive is raised from 1.21).
+        * Direct target URIs that resolve to w=0 are now rejected; wTimeoutMS in a URI is ignored and warned about at startup (the driver v2 default applies).
+
 2026-10-19 Alibaba Cloud.
     * version: 2.8.9
     * BUGFIX: #968, ensure MongoCluster cleanup on all exit paths for comparison scripts (thanks @mrnonz)

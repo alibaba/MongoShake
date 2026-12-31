@@ -225,3 +225,7 @@ We also provide some tools for synchronization in Shake series.<br>
 | conan912 | |
 | FranzLi347 | lifranz347@gmail.com |
 | Suarez1024 | |
+| hyeonghwa | park-hyeonghwa@linecorp.com |
+| aitz-art | atz.natthawut@gmail.com |
+| liusf1993 | liusf12@live.com |
+| Avicennasis | Avicennasis@gmail.com |
