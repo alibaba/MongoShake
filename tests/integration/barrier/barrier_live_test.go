@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -206,12 +207,17 @@ log.flush = true
 			require.NoError(t, openErr)
 			cmd := exec.CommandContext(ctx, tc.binary, "-conf", confPath, "-verbose", "2")
 			cmd.Dir, cmd.Stdout, cmd.Stderr = caseDir, logFile, logFile
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			started := time.Now()
 			require.NoError(t, cmd.Start())
 			stopped := false
 			stopCollector := func() {
 				if !stopped {
-					_ = cmd.Process.Kill()
+					// Kill the whole process group: the go-run wrapper spawns
+					// the real collector child, which Process.Kill would orphan.
+					if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
+						_ = cmd.Process.Kill()
+					}
 					_ = cmd.Wait()
 					_ = logFile.Close()
 					stopped = true
