@@ -7,8 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/collector/ckpt"
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
@@ -340,13 +339,13 @@ func TestBarrierPreservesDDLAndPreparedTransactionOrder(t *testing.T) {
 			}
 			insert := func(second uint32) *oplog.GenericOplog {
 				return &oplog.GenericOplog{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-					Timestamp: primitive.Timestamp{T: second, I: 1}, Operation: "i",
+					Timestamp: bson.Timestamp{T: second, I: 1}, Operation: "i",
 					Namespace: "test.documents", Object: bson.D{{Key: "_id", Value: int(second)}},
 				}}}
 			}
 			before, after := insert(100), insert(103)
 			barrierOp := &oplog.GenericOplog{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-				Timestamp: primitive.Timestamp{T: 101, I: 1}, Operation: "c",
+				Timestamp: bson.Timestamp{T: 101, I: 1}, Operation: "c",
 				Namespace: "test.$cmd", Object: bson.D{{Key: "drop", Value: "documents"}},
 			}}}
 			input := []*oplog.GenericOplog{before, barrierOp, after}
@@ -354,7 +353,7 @@ func TestBarrierPreservesDDLAndPreparedTransactionOrder(t *testing.T) {
 				txn, term := int64(1), int64(1)
 				barrierOp.Parsed.Term = &term
 				barrierOp.Parsed.Namespace = "admin.$cmd"
-				barrierOp.Parsed.LSID = utils.MarshalData(bson.D{{Key: "id", Value: primitive.NewObjectID()}})
+				barrierOp.Parsed.LSID = utils.MarshalData(bson.D{{Key: "id", Value: bson.NewObjectID()}})
 				barrierOp.Parsed.TxnNumber = &txn
 				barrierOp.Parsed.PrevOpTime = append(bson.Raw(nil), emptyPrevRaw...)
 				barrierOp.Parsed.Object = bson.D{
@@ -364,7 +363,7 @@ func TestBarrierPreservesDDLAndPreparedTransactionOrder(t *testing.T) {
 					}}}, {Key: "prepare", Value: true},
 				}
 				commit := &oplog.GenericOplog{Parsed: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-					Timestamp: primitive.Timestamp{T: 102, I: 1}, Term: &term, Operation: "c", Namespace: "admin.$cmd",
+					Timestamp: bson.Timestamp{T: 102, I: 1}, Term: &term, Operation: "c", Namespace: "admin.$cmd",
 					LSID: barrierOp.Parsed.LSID, TxnNumber: &txn,
 					PrevOpTime: utils.MarshalData(bson.D{{Key: "ts", Value: barrierOp.Parsed.Timestamp}, {Key: "t", Value: int64(1)}}),
 					Object:     bson.D{{Key: "commitTransaction", Value: 1}, {Key: "commitTimestamp", Value: barrierOp.Parsed.Timestamp}},

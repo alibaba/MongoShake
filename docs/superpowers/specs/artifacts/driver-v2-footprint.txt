@@ -1,0 +1,192 @@
+MongoShake driver-migration footprint measurements
+Worktree: /Users/zhongli/GolandProjects/MongoShake-driver-v2
+Branch:   feat-948-driver-v2-migration
+Baseline: a6f2f3c (origin/develop, fetched 2026-11-24)
+Collected: 2026-11-24, via Bash tool, cwd = worktree root
+Note: this file is a transcription of the console outputs observed in-session.
+      Every command below is re-runnable from the worktree root at a6f2f3c.
+
+================================================================================
+[1] Repo footprint
+================================================================================
+$ echo "HEAD=$(git rev-parse --short HEAD)"
+HEAD=a6f2f3c
+$ grep -rl 'go.mongodb.org/mongo-driver' --include='*.go' . | wc -l
+126
+$ grep -rh 'go.mongodb.org/mongo-driver' --include='*.go' . | wc -l
+285
+$ grep -rl 'go.mongodb.org/mongo-driver' --include='*.go' . | grep -vc '_test.go'
+47
+$ grep -rl 'go.mongodb.org/mongo-driver' --include='*.go' . | grep -c '_test.go'
+79
+$ grep -rho 'primitive\.[A-Za-z0-9_]*' --include='*.go' . | wc -l
+628
+$ grep -rl 'primitive\.' --include='*.go' . | wc -l
+69
+$ grep -rho 'bson\.D\b' --include='*.go' . | wc -l
+1548
+$ grep -rl 'bson/bsontype' --include='*.go' . | wc -l
+4
+$ grep -rl 'mtest' --include='*.go' . | wc -l
+6
+$ grep -rho 'mtest\.[A-Za-z0-9_]*' --include='*.go' . | wc -l
+79
+$ grep -rn 'DecodeBytes' --include='*.go' . | wc -l
+4
+$ grep -rn 'CompareTimestamp' --include='*.go' . | wc -l
+6
+$ find . -name '*_test.go' | wc -l
+106
+
+================================================================================
+[2] Import-path histogram
+================================================================================
+$ grep -rho 'go.mongodb.org/mongo-driver[a-z0-9/_]*' --include='*.go' . | sort | uniq -c | sort -rn
+ 113 go.mongodb.org/mongo-driver/bson
+  68 go.mongodb.org/mongo-driver/bson/primitive
+  52 go.mongodb.org/mongo-driver/mongo
+  36 go.mongodb.org/mongo-driver/mongo/options
+   6 go.mongodb.org/mongo-driver/mongo/integration/mtest
+   3 go.mongodb.org/mongo-driver/bson/bsontype
+   1 go.mongodb.org/mongo-driver/x/mongo/driver/connstring
+   1 go.mongodb.org/mongo-driver/x/bsonx/bsoncore
+   1 go.mongodb.org/mongo-driver/mongo/writeconcern
+   1 go.mongodb.org/mongo-driver/mongo/readpref
+   1 go.mongodb.org/mongo-driver/mongo/readconcern
+   1 go.mongodb.org/mongo-driver/bson/bsonrw
+   1 go.mongodb.org/mongo-driver/bson/bsoncodec
+(sum = 285, agrees with [1])
+
+================================================================================
+[3] bsontype: 4 files match the string, only 3 are real imports
+================================================================================
+$ grep -rln 'bson/bsontype' --include='*.go' .
+./oplog/lazy_test.go
+./oplog/lazy.go
+./collector/docsyncer/doc_reader.go
+./collector/filter/orphan_filter.go
+$ grep -n 'bsontype' collector/filter/orphan_filter.go
+17:	// canonical type ordering kept in sync with mongo/bson/bsontypes.h
+=> orphan_filter.go:17 is a comment about a MongoDB C++ header, NOT a Go import.
+   Real bsontype import scope = 3 files.
+
+================================================================================
+[4] Driver internal (x/) package references
+================================================================================
+$ grep -rn 'mongo-driver/x/' --include='*.go' .
+./oplog/lazy.go:11:	"go.mongodb.org/mongo-driver/x/bsonx/bsoncore"
+./common/retry_writes_test.go:8:	"go.mongodb.org/mongo-driver/x/mongo/driver/connstring"
+
+================================================================================
+[5] Call sites of removed / changed APIs (line numbers verified at a6f2f3c)
+================================================================================
+$ grep -n 'VarMongoVersion26' common/define.go
+86:	VarMongoVersion26  = "2.6.0"
+$ grep -n 'should >= 2.6.0' cmd/collector/sanitize.go
+649:		return fmt.Errorf("source MongoDB version[%v] should >= 2.6.0", conf.Options.SourceDBVersion)
+$ grep -n 'bson.Marshal(&log.ParsedLog)\|bson.Unmarshal(input, &log.ParsedLog)' collector/syncer.go
+673:		err := bson.Unmarshal(input, &log.ParsedLog)
+700:			if out, err := bson.Marshal(&log.ParsedLog); err != nil {
+$ grep -n 'type CheckpointContext struct' collector/ckpt/ckpt_operation.go
+29:type CheckpointContext struct {
+$ grep -n 'MarshalExtJSON' tunnel/kafka_writer.go
+148:					encode, err = bson.MarshalExtJSON(log.ParsedLog, true, true)
+$ grep -n 'IsNetworkError(err) || mongo.IsTimeout' executor/operation.go
+140:			if mongo.IsNetworkError(err) || mongo.IsTimeout(err) {
+$ grep -n 'mongo.NewClient\|client.Connect(ctx)\|SetConnectTimeout\|writeconcern.New\|readconcern.New' common/community_client.go
+56:		clientOps.SetReadConcern(readconcern.New(readconcern.Level(readConcern)))
+62:		clientOps.SetWriteConcern(writeconcern.New(writeconcern.WMajority()))
+84:		clientOps.SetConnectTimeout(0)
+86:		clientOps.SetConnectTimeout(20 * time.Minute)
+95:	client, err := mongo.NewClient(clientOps)
+99:	if err := client.Connect(ctx); err != nil {
+$ grep -n 'DecodeBytes' common/community_client.go common/db_opertion.go
+common/community_client.go:158:		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).DecodeBytes()
+common/community_client.go:288:		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).DecodeBytes()
+common/community_client.go:301:		RunCommand(conn.ctx, bson.D{{"collStats", collName}}).DecodeBytes()
+common/db_opertion.go:53:		RunCommand(conn.ctx, bson.D{{"buildInfo", 1}}).DecodeBytes()
+$ grep -n 'CompareTimestamp' collector/batcher.go   (first 3 of 6)
+206:		primitive.CompareTimestamp(log.Timestamp, batcher.syncer.fullSyncFinishPosition) <= 0 &&
+290:		primitive.CompareTimestamp(lastOplog.Timestamp, batcher.syncer.fullSyncFinishPosition) > 0 &&
+291:		primitive.CompareTimestamp(exitPoint, lastOplog.Timestamp) < 0 {
+
+================================================================================
+[6] readConcern values actually passed by the repo
+================================================================================
+$ grep -rn 'ReadWriteConcernDefault\|ReadWriteConcernMajority\|ReadWriteConcernLocal' --include='*.go' common/ | grep '='
+common/db_opertion.go:142:		ReadWriteConcernDefault, ReadWriteConcernDefault, sslRootFile); conn == nil || err != nil {
+common/db_opertion.go:162:		ReadWriteConcernDefault, ReadWriteConcernDefault, sslRootFile); conn == nil || err != nil {
+common/db_opertion.go:352:		ReadWriteConcernLocal, ReadWriteConcernDefault, sslRootFile); conn == nil || err != nil {
+common/session.go:10:	ReadWriteConcernDefault      = ""
+common/session.go:11:	ReadWriteConcernLocal        = "local"
+common/session.go:13:	ReadWriteConcernMajority     = "majority"
+common/change_stream.go:39:	conn, err := NewMongoCommunityConn(src, mode, true, ReadWriteConcernMajority, "", sslRootFile)
+
+================================================================================
+[7] mtest usage shape (6 files, 9 distinct symbols)
+================================================================================
+$ grep -rln 'mtest' --include='*.go' .
+./collector/docsyncer/dup_log_test.go
+./executor/bulk_applyops_test.go
+./executor/lazy_test.go
+./executor/dup_log_test.go
+./executor/lazy_shard_key_test.go
+./executor/error_ignore_mixed_test.go
+$ grep -rho 'mtest\.[A-Za-z0-9_]*' --include='*.go' . | sort | uniq -c | sort -rn
+  16 mtest.CreateSuccessResponse
+  12 mtest.WriteError
+   9 mtest.T
+   9 mtest.NewOptions
+   9 mtest.New
+   9 mtest.Mock
+   9 mtest.CreateWriteErrorsResponse
+   3 mtest.CreateCommandErrorResponse
+   3 mtest.CommandError
+(sum = 79, agrees with [1])
+
+================================================================================
+[8] Build / CI / workspace version pins
+================================================================================
+$ cat go.work
+go 1.27.3
+
+use (
+	.
+	tools
+)
+$ head -10 tools/go.mod
+module github.com/alibaba/MongoShake/tools
+
+go 1.24.5
+
+require (
+	github.com/golang/glog v1.2.5
+	github.com/google/uuid v1.6.0
+	go.mongodb.org/mongo-driver v1.17.6
+)
+$ grep -n 'setup-go\|go-version\|go build\|gofmt\|go test' .github/workflows/ci.yml
+3:# The MongoDB-backed suite (go test -p 1 ./...) is deliberately NOT run here: it
+42:      - uses: actions/setup-go@v5
+44:          go-version-file: go.work
+56:          go build ./...
+57:          (cd tools && go build ./...)
+59:      # git ls-files rather than gofmt -l . so the untracked mongo-shake-v*
+61:      - name: gofmt
+63:          unformatted=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+65:            echo "::error::these files are not gofmt-clean:"
+74:          go test -count=1 -p 1 \
+83:        run: go test ./common -run '^TestNewChainVerifyingTLSConfig' -count=1
+89:          go test -race ./collector \
+$ grep -n 'Go 1\.' README.md
+91:Or you can build mongo-shake yourself according to the following steps (Go 1.27.3 or newer is required; older toolchains download it through GOTOOLCHAIN when network access is available, and offline builders must install it first):
+$ grep -n '^go \|^toolchain\|mongo-driver' go.mod
+3:go 1.21
+5:toolchain go1.27.3
+20:	go.mongodb.org/mongo-driver v1.17.9
+
+================================================================================
+[9] Worktree build baseline
+================================================================================
+$ go mod download && go build ./... && echo BUILD_OK
+BUILD_OK
+(exit code 0; go1.27.4 darwin/arm64 at /opt/homebrew/bin/go)

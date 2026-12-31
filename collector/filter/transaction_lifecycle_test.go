@@ -6,8 +6,7 @@ import (
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // Empty transaction envelopes must survive payload filtering: a later commit
@@ -41,8 +40,8 @@ func TestFiltersPreserveTransactionEnvelopes(t *testing.T) {
 					}
 					txn := int64(745)
 					log := &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
-						Operation: "c", Namespace: "admin.$cmd", Timestamp: primitive.Timestamp{T: 1793302669, I: 33},
-						LSID:      utils.MarshalData(bson.D{{Key: "id", Value: primitive.Binary{Subtype: 4, Data: make([]byte, 16)}}}),
+						Operation: "c", Namespace: "admin.$cmd", Timestamp: bson.Timestamp{T: 1793302669, I: 33},
+						LSID:      utils.MarshalData(bson.D{{Key: "id", Value: bson.Binary{Subtype: 4, Data: make([]byte, 16)}}}),
 						TxnNumber: &txn, Object: bson.D{{Key: "applyOps", Value: ops}},
 					}}
 					if phase != "unprepared_final" {
@@ -77,7 +76,7 @@ func TestFiltersStillDropNonTransactionApplyOps(t *testing.T) {
 			if kind == "vectored_insert" || kind == "explicit_command_filter" {
 				txn := int64(745)
 				log.TxnNumber = &txn
-				log.LSID = utils.MarshalData(bson.D{{Key: "id", Value: primitive.Binary{Subtype: 4, Data: make([]byte, 16)}}})
+				log.LSID = utils.MarshalData(bson.D{{Key: "id", Value: bson.Binary{Subtype: 4, Data: make([]byte, 16)}}})
 			}
 			if kind == "vectored_insert" {
 				multi := int(1)

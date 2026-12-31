@@ -8,11 +8,10 @@ import (
 	"os"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -33,7 +32,7 @@ const (
 // become or lost master status notifier
 var MasterPromotionNotifier chan bool
 
-var electionObjectId primitive.ObjectID
+var electionObjectId bson.ObjectID
 var master bool
 
 func init() {
@@ -60,15 +59,15 @@ func AlwaysMaster() {
 	master = true
 }
 
-func UseElectionObjectId(electionId primitive.ObjectID) {
+func UseElectionObjectId(electionId bson.ObjectID) {
 	electionObjectId = electionId
 }
 
 type ElectionEntry struct {
-	ObjectId  primitive.ObjectID `bson:"_id"`
-	PID       int                `bson:"pid"`
-	Host      string             `bson:"host"`
-	Heartbeat int64              `bson:"heartbeat"`
+	ObjectId  bson.ObjectID `bson:"_id"`
+	PID       int           `bson:"pid"`
+	Host      string        `bson:"host"`
+	Heartbeat int64         `bson:"heartbeat"`
 }
 
 const (
@@ -152,9 +151,8 @@ func keepQuorum(ctx context.Context, conn *utils.MongoCommunityConn, db string) 
 				status = STATUS_SESSION_CLOSE
 			}
 		case STATUS_MASTER:
-			if _, err := masterCollection.UpdateOne(ctx,
-				bson.D{{"_id", electionObjectId}, {"pid", os.Getpid()}},
-				bson.M{"$set": promotion()}); err == nil {
+			if err := writeElectionHeartbeat(ctx, masterCollection,
+				bson.D{{"_id", electionObjectId}, {"pid", os.Getpid()}}); err == nil {
 				if ctx.Err() == nil {
 					masterChanged(PromoteMaster)
 				}
@@ -171,9 +169,12 @@ func keepQuorum(ctx context.Context, conn *utils.MongoCommunityConn, db string) 
 			}
 			heartbeat := entry.Heartbeat
 			if time.Now().Unix()-heartbeat >= int64(HeartBeatTimeoutInSeconds) {
-				masterCollection.UpdateOne(ctx,
-					bson.D{{"_id", electionObjectId}}, bson.M{"$set": promotion()})
-				l.Logger.Infof("Expired master found. compete to become master")
+				if err := writeElectionHeartbeat(ctx, masterCollection,
+					bson.D{{"_id", electionObjectId}}); err != nil {
+					l.Logger.Warnf("Update expired master election info failed. %v", err)
+				} else {
+					l.Logger.Infof("Expired master found. compete to become master")
+				}
 				if !waitCtx(ctx, time.Millisecond*time.Duration(rand.Uint32()%2500+1)) {
 					return ctx.Err()
 				}
@@ -198,10 +199,28 @@ func waitCtx(ctx context.Context, duration time.Duration) bool {
 	}
 }
 
+func writeElectionHeartbeat(ctx context.Context, coll *mongo.Collection, filter bson.D) error {
+	res, err := coll.UpdateOne(ctx, filter, bson.M{"$set": promotion()})
+	if err != nil {
+		return err
+	}
+	if res == nil || !res.Acknowledged {
+		return fmt.Errorf("election heartbeat write was not acknowledged")
+	}
+	if res.MatchedCount != 1 {
+		return fmt.Errorf("election heartbeat matched %d documents, want 1", res.MatchedCount)
+	}
+	return nil
+}
+
 func competeMasterCtx(ctx context.Context, coll *mongo.Collection) bool {
-	if _, err := coll.InsertOne(ctx, promotion()); err == nil {
+	res, err := coll.InsertOne(ctx, promotion())
+	if err == nil && res != nil && res.Acknowledged {
 		l.Logger.Infof("This node become master with election info %v", master)
 		return true
+	}
+	if err == nil {
+		l.Logger.Warnf("Competing master insert was not acknowledged")
 	} else if utils.DuplicateKey(err) {
 		l.Logger.Warnf("Another node is compete to master. we hold on a second")
 	}
@@ -214,8 +233,14 @@ func buildQuorumClientOptions(encoded string) (*options.ClientOptions, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := options.Client().ApplyURI(workingURL).SetReadPreference(readpref.Primary()).
-		SetConnectTimeout(20 * time.Minute)
+	// This session builds its own client instead of going through
+	// utils.NewMongoCommunityConn, so it must install the v1-restoring registry
+	// itself (#948).
+	opts := options.Client().ApplyURI(workingURL).SetRegistry(utils.V1DecodeRegistry()).
+		SetReadPreference(readpref.Primary()).SetConnectTimeout(20 * time.Minute)
+	if err := utils.ApplyLegacySocketTimeout(opts, workingURL); err != nil {
+		return nil, err
+	}
 	if err := utils.ApplyMongoTLS(opts, originalTLSEnabled, tlsConfig); err != nil {
 		return nil, err
 	}
@@ -233,12 +258,8 @@ func makeSessionWithContext(ctx context.Context, uri string) (*utils.MongoCommun
 	if err != nil {
 		return nil, err
 	}
-	client, err := mongo.NewClient(opts)
+	client, err := mongo.Connect(opts)
 	if err != nil {
-		return nil, err
-	}
-	if err := client.Connect(ctx); err != nil {
-		_ = client.Disconnect(context.Background())
 		return nil, err
 	}
 	if err := client.Ping(ctx, readpref.Primary()); err != nil {

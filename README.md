@@ -88,6 +88,41 @@ add tag when releasing: "release-v{version}-{date}". for example: "release-v1.0.
 ---
 Run `./bin/collector.darwin` or `collector.linux` which is built in OSX and Linux respectively.
 
+## Compatibility
+
+The mainline uses the MongoDB Go driver v2 line, which requires **MongoDB 4.4 or
+newer** on both the source and the target. The driver enforces this: connecting to
+an older server fails every operation with
+`server ... reports wire version N, but this version of the Go driver requires at least 9 (MongoDB 4.4)`.
+
+If you run MongoDB 3.6, 4.0 or 4.2, use the **`support/driver-v1`** branch, which
+stays on the v1 driver. That branch accepts data-correctness and security fixes
+only, not new features. Those server versions are themselves past MongoDB's
+official end-of-life, so please plan a server upgrade. See [BRANCHES.md](BRANCHES.md)
+for the support policy and the backport workflow.
+
+Two further notes:
+
+* DDL replay of `dropIndexes` relies on `applyOps`, which returns success but
+  silently does nothing on MongoDB 4.4 / 5.0 / 6.0. It takes effect from 7.0 on.
+* The test suite is not version-gated: tests that need timeseries (5.0+),
+  `changeStreamPreAndPostImages` (6.0+) or `prepareUnique` (7.0+) fail rather than
+  skip on older servers. A fully green suite currently requires MongoDB 7.0+.
+
+## Driver v2 URI option changes
+
+The v2 driver changed two legacy write-related URI options:
+
+* `socketTimeoutMS` is parsed but no longer applied by v2. MongoShake translates
+  it to the client-level `timeoutMS` operation timeout when `timeoutMS` is not
+  set explicitly (`0` leaves no deadline). This bounds the whole operation
+  rather than each socket read/write.
+* `wTimeoutMS` is ignored by v2 and is no longer sent to the server as
+  `writeConcern.wtimeout`. MongoShake logs a startup warning when a configured
+  MongoDB URI sets it. Remove it, or set `timeoutMS` if a client-side operation
+  bound is acceptable — note that `timeoutMS` aborts the whole operation and is
+  not an equivalent replacement for limiting only the server-side majority wait.
+
 Or you can build mongo-shake yourself according to the following steps (Go 1.27.3 or newer is required; older toolchains download it through GOTOOLCHAIN when network access is available, and offline builders must install it first):
 
 *  git clone https://github.com/alibaba/MongoShake.git

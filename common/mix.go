@@ -2,6 +2,7 @@ package utils
 
 import (
 	"fmt"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"math/rand"
 	_ "net/http/pprof"
 	"os"
@@ -9,8 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
-
-	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -31,17 +30,17 @@ func (p Int64Slice) Swap(i, j int) {
 	p[i], p[j] = p[j], p[i]
 }
 
-func TimeStampToInt64(ts primitive.Timestamp) int64 {
+func TimeStampToInt64(ts bson.Timestamp) int64 {
 	return int64(ts.T)<<32 + int64(ts.I)
 }
 
-func Int64ToTimestamp(t int64) primitive.Timestamp {
-	return primitive.Timestamp{T: uint32(uint64(t) >> 32), I: uint32(t)}
+func Int64ToTimestamp(t int64) bson.Timestamp {
+	return bson.Timestamp{T: uint32(uint64(t) >> 32), I: uint32(t)}
 }
 
 // TimeToTimestamp change Unix timestamp to primitive.Timestamp in mongoDB
-func TimeToTimestamp(t int64) primitive.Timestamp {
-	return primitive.Timestamp{T: uint32(t), I: 0}
+func TimeToTimestamp(t int64) bson.Timestamp {
+	return bson.Timestamp{T: uint32(t), I: 0}
 }
 
 func TimestampToString(ts int64) string {
@@ -50,7 +49,7 @@ func TimestampToString(ts int64) string {
 
 func ExtractMongoTimestamp(ts interface{}) int64 {
 	switch src := ts.(type) {
-	case primitive.Timestamp:
+	case bson.Timestamp:
 		return int64(src.T)
 	case int64:
 		return src >> 32
@@ -61,7 +60,7 @@ func ExtractMongoTimestamp(ts interface{}) int64 {
 
 func ExtractMongoTimestampCounter(ts interface{}) int64 {
 	switch src := ts.(type) {
-	case primitive.Timestamp:
+	case bson.Timestamp:
 		return int64(src.I)
 	case int64:
 		return src & Int32max

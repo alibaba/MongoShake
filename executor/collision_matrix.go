@@ -7,8 +7,7 @@ import (
 	"strings"
 
 	nimo "github.com/gugemichael/nimo4go"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/alibaba/MongoShake/v2/oplog"
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
@@ -150,7 +149,7 @@ func calculateSignature(object interface{}) (sign float64) {
 		for _, v := range o {
 			sign += calculateSignature(v)
 		}
-	case primitive.Binary: // byte array
+	case bson.Binary: // byte array
 		for _, c := range o.Data {
 			// consult from Java String.hashcode()
 			sign = 31.0*sign + float64(c)
@@ -165,7 +164,7 @@ func calculateSignature(object interface{}) (sign float64) {
 			// consult from Java String.hashcode()
 			sign = 31.0*sign + float64(c)
 		}
-	case primitive.Timestamp: // numbers
+	case bson.Timestamp: // numbers
 		// o.T is a uint32, so o.T<<32 is always zero; the shift has to happen
 		// after widening. Above 2^53 the float64 conversion rounds the
 		// increment away, which is why the test only asserts exactness for
@@ -208,8 +207,21 @@ func ExactlyMatch(first, second interface{}) bool {
 
 	switch o := first.(type) {
 	case bson.M: // recursive
+		// second may arrive as either map form: the unnamed map[string]interface{}
+		// or the named bson.M (utils.UnmarshalBSON restores v1's bson.M nesting, and
+		// bson.M does not satisfy an assertion to the unnamed type). Accept both so
+		// the per-key comparison still runs. bson.D cannot reach this branch: the
+		// Kind() guard above rejects a slice against first's map Kind.
+		var v map[string]interface{}
+		var ok bool
+		switch s := second.(type) {
+		case bson.M:
+			v, ok = s, true
+		case map[string]interface{}:
+			v, ok = s, true
+		}
 		for key := range o {
-			if v, ok := second.(map[string]interface{}); ok && !ExactlyMatch(o[key], v[key]) {
+			if ok && !ExactlyMatch(o[key], v[key]) {
 				return false
 			}
 		}
@@ -228,16 +240,16 @@ func ExactlyMatch(first, second interface{}) bool {
 		if v, ok := second.([]byte); ok {
 			return bytes.Compare(o, v) == 0
 		}
-	case primitive.Binary:
-		if v, ok := second.(primitive.Binary); ok {
+	case bson.Binary:
+		if v, ok := second.(bson.Binary); ok {
 			return bytes.Compare(o.Data, v.Data) == 0
 		}
 	case string:
 		if v, ok := second.(string); ok {
 			return o == v
 		}
-	case primitive.Timestamp: // numbers
-		return (first.(primitive.Timestamp)).Equal(second.(primitive.Timestamp))
+	case bson.Timestamp: // numbers
+		return (first.(bson.Timestamp)).Equal(second.(bson.Timestamp))
 	case int, uint, int8, uint8, int16, uint16, int32, uint32, int64, uint64, float32, float64:
 		if v1, ok := first.(float64); ok {
 			if v2, ok := second.(float64); ok {
@@ -285,10 +297,10 @@ func haveMutualIndex(first, second *oplog.PartialLog) bool {
 		return false
 	}
 
-	var firstId, secondId primitive.ObjectID
+	var firstId, secondId bson.ObjectID
 	var got bool
-	firstId, got = oplog.GetIdOrNSFromOplog(first).(primitive.ObjectID)
-	secondId, got = oplog.GetIdOrNSFromOplog(second).(primitive.ObjectID)
+	firstId, got = oplog.GetIdOrNSFromOplog(first).(bson.ObjectID)
+	secondId, got = oplog.GetIdOrNSFromOplog(second).(bson.ObjectID)
 
 	if got && firstId.Hex() == secondId.Hex() {
 		// oplogs operate the single MongoDB record. they should be serialized by executor

@@ -2,11 +2,9 @@ package main
 
 import (
 	"fmt"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"sort"
 	"strings"
-
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	"github.com/alibaba/MongoShake/v2/collector/filter"
@@ -67,7 +65,7 @@ func SanitizeOptions() error {
 // checkIneffectiveOptions returns warnings for option combinations that are accepted but have no
 // effect. The caller logs them after the logger is initialized.
 func checkIneffectiveOptions() []string {
-	var warnings []string
+	warnings := wTimeoutMSWarnings()
 
 	if !conf.Options.IncrSyncBarrierOrderingEnable {
 		return warnings
@@ -86,6 +84,52 @@ func checkIneffectiveOptions() []string {
 			"not guaranteed")
 	}
 
+	return warnings
+}
+
+func wTimeoutMSWarnings() []string {
+	type uriRef struct {
+		label string
+		uri   string
+	}
+	var refs []uriRef
+	for i, u := range conf.Options.MongoUrls {
+		refs = append(refs, uriRef{fmt.Sprintf("mongo_urls[%d]", i), u})
+	}
+	if conf.Options.MongoCsUrl != "" {
+		refs = append(refs, uriRef{"mongo_cs_url", conf.Options.MongoCsUrl})
+	}
+	if conf.Options.MongoSUrl != "" {
+		refs = append(refs, uriRef{"mongo_s_url", conf.Options.MongoSUrl})
+	}
+	if conf.Options.Tunnel == utils.VarTunnelDirect {
+		for i, u := range conf.Options.TunnelAddress {
+			refs = append(refs, uriRef{fmt.Sprintf("tunnel.address[%d]", i), u})
+		}
+	}
+	if conf.Options.CheckpointStorageUrl != "" {
+		refs = append(refs, uriRef{"checkpoint.storage.url", conf.Options.CheckpointStorageUrl})
+	}
+
+	seen := make(map[string]struct{}, len(refs))
+	var warnings []string
+	for _, ref := range refs {
+		if ref.uri == "" {
+			continue
+		}
+		if _, ok := seen[ref.uri]; ok {
+			continue
+		}
+		seen[ref.uri] = struct{}{}
+		if !utils.MongoURIHasWTimeoutMS(ref.uri) {
+			continue
+		}
+		warnings = append(warnings, fmt.Sprintf("%s (%s) sets wTimeoutMS, which MongoDB Go driver v2 ignores: "+
+			"write commands no longer send writeConcern.wtimeout. Remove wTimeoutMS or set timeoutMS for a "+
+			"client-side operation bound (not equivalent: timeoutMS aborts the whole operation instead of "+
+			"only the server-side majority wait)",
+			ref.label, utils.SafeMongoTargetForURL(ref.uri)))
+	}
 	return warnings
 }
 
@@ -593,7 +637,7 @@ func checkMasterQuorumOptions() error {
 	if conf.Options.MasterQuorumElectionID == "" {
 		return fmt.Errorf("master_quorum.election_id should be given while master election enabled")
 	}
-	if _, err := primitive.ObjectIDFromHex(conf.Options.MasterQuorumElectionID); err != nil {
+	if _, err := bson.ObjectIDFromHex(conf.Options.MasterQuorumElectionID); err != nil {
 		return fmt.Errorf("master_quorum.election_id should be a valid ObjectID: %v", err)
 	}
 	return nil
@@ -804,6 +848,10 @@ func checkFieldListsTimeseriesOnSource(url string, nsSet map[string]struct{}) er
 }
 
 func checkConnection() error {
+	if err := checkTargetWriteConcern(); err != nil {
+		return err
+	}
+
 	// check mongo_urls
 	for _, mongo := range conf.Options.MongoUrls {
 		conn, err := utils.NewMongoCommunityConnWithTLS(mongo, conf.Options.MongoConnectMode, true,
@@ -912,6 +960,42 @@ func disableDocumentDBRetryWrites() {
 	conf.Options.CheckpointStorageUrl = utils.DisableRetryWrites(ckpt)
 }
 
+func checkTargetWriteConcern() error {
+	if conf.Options.Tunnel != utils.VarTunnelDirect {
+		return nil
+	}
+	for i, target := range conf.Options.TunnelAddress {
+		acknowledged, err := utils.MongoURIWriteConcernAcknowledged(target)
+		if err != nil {
+			return fmt.Errorf("invalid write concern in target tunnel.address[%d]: %s",
+				i, utils.MongoURIValidationReason(err))
+		}
+		if !acknowledged {
+			return fmt.Errorf("target tunnel.address[%d] uses an unacknowledged write concern (w=0); "+
+				"MongoShake requires acknowledged target writes so checkpoints cannot pass unconfirmed data; "+
+				"remove w=0 from the target URI or use w>=1 (for example w=majority)", i)
+		}
+	}
+	return nil
+}
+
+func checkElectionWriteConcern() error {
+	if !conf.Options.MasterQuorum || conf.Options.CheckpointStorage != utils.VarCheckpointStorageDatabase {
+		return nil
+	}
+	acknowledged, err := utils.MongoURIWriteConcernAcknowledged(conf.Options.CheckpointStorageUrl)
+	if err != nil {
+		return fmt.Errorf("invalid write concern in checkpoint.storage.url: %s",
+			utils.MongoURIValidationReason(err))
+	}
+	if !acknowledged {
+		return fmt.Errorf("checkpoint.storage.url uses an unacknowledged write concern (w=0); " +
+			"master_quorum election writes require acknowledged writes so a leader cannot announce promotion without persisting its heartbeat; " +
+			"remove w=0 from checkpoint.storage.url or use w>=1 (for example w=majority)")
+	}
+	return nil
+}
+
 func checkConflict() error {
 	/*****************************1. global settings******************************/
 	// http_profile & system_profile
@@ -960,6 +1044,9 @@ func checkConflict() error {
 	// quorum
 	if conf.Options.MasterQuorum && conf.Options.CheckpointStorage != utils.VarCheckpointStorageDatabase {
 		return fmt.Errorf("context storage should set to 'database' while master election enabled")
+	}
+	if err := checkElectionWriteConcern(); err != nil {
+		return err
 	}
 	// filter
 	if len(conf.Options.FilterNamespaceBlack) != 0 && len(conf.Options.FilterNamespaceWhite) != 0 {

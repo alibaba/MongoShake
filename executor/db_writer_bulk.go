@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	conf "github.com/alibaba/MongoShake/v2/collector/configure"
 	utils "github.com/alibaba/MongoShake/v2/common"
@@ -120,6 +120,9 @@ func (bw *BulkWriter) doInsert(database, collection string, metadata bson.E, opl
 		opts = opts.SetBypassDocumentValidation(true)
 	}
 	res, err := bw.conn.Client.Database(database).Collection(collection).BulkWrite(nil, models, opts)
+	if err == nil && res != nil && !res.Acknowledged {
+		return fmt.Errorf("insert bulk write to %s.%s was not acknowledged", database, collection)
+	}
 
 	if err != nil {
 		var bulkErr mongo.BulkWriteException

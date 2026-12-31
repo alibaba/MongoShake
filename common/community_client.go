@@ -10,15 +10,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/event"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/description"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/mongo/readconcern"
-	"go.mongodb.org/mongo-driver/mongo/readpref"
-	"go.mongodb.org/mongo-driver/mongo/writeconcern"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/event"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 
 	l "github.com/alibaba/MongoShake/v2/pkg/log"
 )
@@ -158,12 +157,12 @@ func (conn *MongoCommunityConn) observeTopology(e *event.TopologyDescriptionChan
 	known := false
 	for _, server := range e.NewDescription.Servers {
 		switch server.Kind {
-		case description.Standalone, description.RSPrimary, description.Mongos:
-			if server.WireVersion == nil {
+		case "Standalone", "RSPrimary", "Mongos":
+			if server.MaxWireVersion == 0 {
 				continue
 			}
 			known = true
-			if server.WireVersion.Max < updatePipelineWireVersion {
+			if server.MaxWireVersion < updatePipelineWireVersion {
 				conn.modifiersOnly.Store(true)
 				return
 			}
@@ -186,6 +185,44 @@ func NewMongoCommunityConnWithTLS(url string, connectMode string, timeout bool, 
 		tlsConfig, nil)
 }
 
+// readConcernFor maps a concern level to a constructor. Driver v2 removes
+// readconcern.New(Level(...)), so only named levels can be expressed.
+func readConcernFor(level string) (*readconcern.ReadConcern, error) {
+	switch level {
+	case ReadWriteConcernDefault:
+		return nil, nil
+	case ReadWriteConcernLocal:
+		return readconcern.Local(), nil
+	case ReadWriteConcernMajority:
+		return readconcern.Majority(), nil
+	case ReadWriteConcernLinearizable:
+		return readconcern.Linearizable(), nil
+	case ReadWriteConcernAvailable:
+		return readconcern.Available(), nil
+	case "snapshot":
+		return readconcern.Snapshot(), nil
+	default:
+		return nil, fmt.Errorf("unsupported read concern %q", level)
+	}
+}
+
+// ApplyLegacySocketTimeout translates the URI socketTimeoutMS option into the
+// v2 client operation timeout when timeoutMS is not explicitly set. Driver v2
+// parses socketTimeoutMS but no longer applies it (removed with SetSocketTimeout).
+func ApplyLegacySocketTimeout(clientOps *options.ClientOptions, encodedURL string) error {
+	cs, parseErr := connstring.ParseAndValidate(encodedURL)
+	if parseErr != nil {
+		return &sanitizedTargetError{
+			msg: fmt.Sprintf("invalid MongoDB URI options: %s", MongoURIValidationReason(parseErr)),
+			err: parseErr,
+		}
+	}
+	if clientOps.Timeout == nil && cs.SocketTimeoutSet && cs.SocketTimeout > 0 {
+		clientOps.SetTimeout(cs.SocketTimeout)
+	}
+	return nil
+}
+
 func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readConcern,
 	writeConcern string, tlsConfig MongoTLSConfig, monitor *event.CommandMonitor) (*options.ClientOptions, error) {
 	workingURL, originalTLSEnabled, err := PrepareMongoTLS(encodedURL, tlsConfig)
@@ -199,17 +236,35 @@ func buildMongoClientOptions(encodedURL, connectMode string, timeout bool, readC
 		return nil, err
 	}
 
+	// Driver v2 decodes EVERY nested document as bson.D, while v1 propagated the
+	// destination container's type (bson.M -> nested bson.M, bson.D -> nested
+	// bson.D). Production code asserts on that nesting for driver-decoded
+	// documents (ckpt's anchor guard reads listCollections/listIndexes, quorum
+	// reads currentOp). The client registry covers SingleResult.Decode and
+	// Cursor.Decode/All; it does NOT affect package-level bson.Unmarshal, which
+	// UnmarshalBSON/UnmarshalExtJSON handle separately. Both are needed (#948).
+	clientOps.SetRegistry(V1DecodeRegistry())
+
+	// Driver v2 parses socketTimeoutMS but no longer applies it (removed with
+	// SetSocketTimeout). Translate it to the client operation timeout so URIs
+	// that relied on a bounded socket read/write keep timing out; an explicit
+	// timeoutMS takes precedence.
+	if err := ApplyLegacySocketTimeout(clientOps, workingURL); err != nil {
+		return nil, err
+	}
+
 	// read concern
-	switch readConcern {
-	case ReadWriteConcernDefault:
-	default:
-		clientOps.SetReadConcern(readconcern.New(readconcern.Level(readConcern)))
+	rc, err := readConcernFor(readConcern)
+	if err != nil {
+		return nil, err
+	}
+	if rc != nil {
+		clientOps.SetReadConcern(rc)
 	}
 
 	// write concern
-	switch writeConcern {
-	case ReadWriteConcernMajority:
-		clientOps.SetWriteConcern(writeconcern.New(writeconcern.WMajority()))
+	if writeConcern == ReadWriteConcernMajority {
+		clientOps.SetWriteConcern(writeconcern.Majority())
 	}
 
 	// read pref
@@ -270,12 +325,8 @@ func newMongoCommunityConnWithMonitorTLS(url string, connectMode string, timeout
 	ctx := context.Background()
 
 	// connect
-	client, err := mongo.NewClient(clientOps)
+	client, err := mongo.Connect(clientOps)
 	if err != nil {
-		return nil, fmt.Errorf("new client failed: %w", sanitizeTargetError(err, encodedURL, url))
-	}
-	if err := client.Connect(ctx); err != nil {
-		disconnect(client)
 		return nil, fmt.Errorf("connect to %s failed: %w", safeTarget,
 			sanitizeTargetError(err, encodedURL, url))
 	}
@@ -335,7 +386,7 @@ func (conn *MongoCommunityConn) HasOplogNs(queryCondition bson.M) bool {
 func (conn *MongoCommunityConn) AcquireReplicaSetName() string {
 
 	res, err := conn.Client.Database("admin").
-		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).Raw()
 	if err != nil {
 		l.Logger.Warnf("Replica set name not found in system.replset: %v", err)
 		return ""
@@ -462,23 +513,23 @@ func isIndexScanSkipError(err error) bool {
 	return false
 }
 
-func (conn *MongoCommunityConn) CurrentDate() primitive.Timestamp {
+func (conn *MongoCommunityConn) CurrentDate() bson.Timestamp {
 
 	res, _ := conn.Client.Database("admin").
-		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"replSetGetStatus", 1}}).Raw()
 
 	t, i, ok := res.Lookup("operationTime").TimestampOK()
 	if !ok {
 		l.Logger.Warnf("Replica set operationTime not found, res[%v]", res)
-		return primitive.Timestamp{T: uint32(time.Now().Unix()), I: 0}
+		return bson.Timestamp{T: uint32(time.Now().Unix()), I: 0}
 	}
 
-	return primitive.Timestamp{T: t, I: i}
+	return bson.Timestamp{T: t, I: i}
 }
 
 func (conn *MongoCommunityConn) IsTimeSeriesCollection(dbName string, collName string) bool {
 	res, _ := conn.Client.Database(dbName).
-		RunCommand(conn.ctx, bson.D{{"collStats", collName}}).DecodeBytes()
+		RunCommand(conn.ctx, bson.D{{"collStats", collName}}).Raw()
 
 	_, timeseries := res.Lookup("timeseries").DocumentOK()
 

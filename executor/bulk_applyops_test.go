@@ -3,10 +3,9 @@ package executor
 import (
 	"testing"
 
+	"github.com/alibaba/MongoShake/v2/unit_test_common/mtest"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	utils "github.com/alibaba/MongoShake/v2/common"
 	"github.com/alibaba/MongoShake/v2/oplog"
@@ -21,7 +20,7 @@ func TestBulkUpdateAllApplyOps(t *testing.T) {
 		for i := range records {
 			records[i] = &OplogRecord{original: &PartialLogWithCallback{partialLog: &oplog.PartialLog{ParsedLog: oplog.ParsedLog{
 				Operation: "u", Namespace: "target.system.buckets.coll",
-				Object: bson.D{{"$v", int32(2)}, {"diff", bson.D{{"sdata", bson.D{{"b", primitive.Binary{Subtype: 7, Data: []byte{1, 2}}}}}}}},
+				Object: bson.D{{"$v", int32(2)}, {"diff", bson.D{{"sdata", bson.D{{"b", bson.Binary{Subtype: 7, Data: []byte{1, 2}}}}}}}},
 				Query:  bson.D{{"_id", int32(i)}},
 			}}}}
 			mt.AddMockResponses(mtest.CreateSuccessResponse())

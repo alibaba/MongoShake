@@ -14,7 +14,7 @@ name: ci
 
 on:
   push:
-    branches: [develop, master]
+    branches: [develop, master, support/driver-v1]
   pull_request:
 
 # Queue time dominates everything else here: the first run of this workflow sat
@@ -76,6 +76,20 @@ jobs:
             ./collector/filter \
             ./collector/transform \
             ./collector/spool
+
+      # Driver v1 compatibility goldens and URI/warning regressions: v1 BSON,
+      # checkpoint and plain JSON corpora, lazy Kafka JSON, socketTimeoutMS /
+      # wTimeoutMS URI handling and quorum option mapping. None of these dial a
+      # MongoDB server, so they run with every MONGOSHAKE_TEST_URL* unset.
+      - name: Driver v2 compatibility regressions
+        run: |
+          go test -count=1 ./oplog \
+            -run '^(TestDriverCorpus.*|TestMarshalLegacyJSON.*)$'
+          go test -count=1 ./collector/ckpt -run '^TestCkptCorpusDecode$'
+          go test -count=1 ./tunnel -run '^TestKafkaWriterPlainJSONPreservesV1Encoding$'
+          go test -count=1 ./common -run '^(TestBuildClientOptions.*|TestReadConcernFor.*|TestMongoURI.*|TestScanMongoURIClientDeclarations|TestInspectMongoURI|TestEnableTLSInMongoURIPreservesTokens|TestMongoEndpointHostsUnixSocketCaseInsensitive)$'
+          go test -count=1 ./cmd/collector -run '^(TestCheckTargetWriteConcern|TestCheckConnectionRejectsTargetW0BeforeProbing|TestCheckElectionWriteConcern|TestCheckConflictRejectsQuorumW0|TestCheckIneffectiveOptionsWTimeoutMS|TestCheckIneffectiveOptionsBarrierOrdering)$'
+          go test -count=1 ./quorum -run '^TestBuildQuorumClientOptionsMapsSocketTimeoutMS$'
 
       - name: Bulk update overlap regressions
         run: go test ./executor -run '^TestBulkUpdateOverlapWindow$' -count=1

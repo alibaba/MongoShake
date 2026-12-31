@@ -8,20 +8,20 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/bsontype"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
+
+	utils "github.com/alibaba/MongoShake/v2/common"
 )
 
 func lazyFixture(t testing.TB, op string, object, query interface{}) []byte {
 	t.Helper()
 	raw, err := bson.Marshal(bson.D{
-		{"ts", primitive.Timestamp{T: 123, I: 4}}, {"t", int64(7)},
+		{"ts", bson.Timestamp{T: 123, I: 4}}, {"t", int64(7)},
 		{"h", int64(8)}, {"v", int32(2)}, {"op", op}, {"ns", "source.coll"},
 		{"g", "group"}, {"o", object}, {"o2", query},
-		{"lsid", bson.D{{"id", primitive.Binary{Subtype: 4, Data: make([]byte, 16)}}}},
-		{"txnNumber", int64(12)}, {"prevOpTime", bson.D{{"ts", primitive.Timestamp{}}}},
-		{"ui", primitive.Binary{Subtype: 4, Data: make([]byte, 16)}},
+		{"lsid", bson.D{{"id", bson.Binary{Subtype: 4, Data: make([]byte, 16)}}}},
+		{"txnNumber", int64(12)}, {"prevOpTime", bson.D{{"ts", bson.Timestamp{}}}},
+		{"ui", bson.Binary{Subtype: 4, Data: make([]byte, 16)}},
 		{"b", true}, {"fromMigrate", true}, {"multiOpType", int32(1)},
 		{"documentKey", bson.D{{"shard", int32(9)}}},
 	})
@@ -30,13 +30,13 @@ func lazyFixture(t testing.TB, op string, object, query interface{}) []byte {
 }
 
 func TestParseRawRoundTrip(t *testing.T) {
-	object := bson.D{{"_id", primitive.NewObjectID()}, {"nested", bson.D{
-		{"binary", primitive.Binary{Subtype: 0x80, Data: []byte{0, 1, 255}}},
+	object := bson.D{{"_id", bson.NewObjectID()}, {"nested", bson.D{
+		{"binary", bson.Binary{Subtype: 0x80, Data: []byte{0, 1, 255}}},
 		{"array", bson.A{int32(1), int64(2), nil, bson.D{{"x", "value"}}}},
-		{"date", primitive.DateTime(123456)}, {"regex", primitive.Regex{Pattern: "a", Options: "i"}},
-		{"decimal", primitive.NewDecimal128(1, 2)}, {"null", nil},
-		{"code", primitive.CodeWithScope{Code: "return x", Scope: bson.D{{"x", int32(1)}}}},
-		{"min", primitive.MinKey{}}, {"max", primitive.MaxKey{}},
+		{"date", bson.DateTime(123456)}, {"regex", bson.Regex{Pattern: "a", Options: "i"}},
+		{"decimal", bson.NewDecimal128(1, 2)}, {"null", nil},
+		{"code", bson.CodeWithScope{Code: "return x", Scope: bson.D{{"x", int32(1)}}}},
+		{"min", bson.MinKey{}}, {"max", bson.MaxKey{}},
 	}}}
 	for _, op := range []string{"i", "u", "d"} {
 		t.Run(op, func(t *testing.T) {
@@ -79,8 +79,8 @@ func TestParseRawRoundTrip(t *testing.T) {
 }
 
 func TestParseRawHashParity(t *testing.T) {
-	ids := []interface{}{primitive.NewObjectID(), "string", int32(4), int64(5), nil,
-		primitive.Binary{Subtype: 4, Data: []byte{1, 2}}, bson.D{{"nested", int32(3)}}}
+	ids := []interface{}{bson.NewObjectID(), "string", int32(4), int64(5), nil,
+		bson.Binary{Subtype: 4, Data: []byte{1, 2}}, bson.D{{"nested", int32(3)}}}
 	for _, op := range []string{"i", "u", "d"} {
 		for _, id := range ids {
 			raw := lazyFixture(t, op, bson.D{{"_id", id}}, bson.D{{"_id", id}})
@@ -134,12 +134,16 @@ func TestParseRawFallbackAndErrors(t *testing.T) {
 		require.Error(t, err, field)
 	}
 	for _, field := range []string{"o", "o2"} {
-		raw, err := bson.Marshal(bson.D{{"op", "i"}, {field, primitive.Undefined{}}})
+		raw, err := bson.Marshal(bson.D{{"op", "i"}, {field, bson.Undefined{}}})
 		require.NoError(t, err)
 		_, err = ParseRaw(raw)
 		require.Error(t, err)
 		var eager ParsedLog
-		require.Error(t, bson.Unmarshal(raw, &eager))
+		// Assert against the PRODUCTION eager decoder (utils.UnmarshalBSON,
+		// used by newOplogParser in collector/syncer.go), not the driver's
+		// native bson.Unmarshal: v2's native decoder silently accepts
+		// undefined into bson.D, while the helper restores v1's rejection.
+		require.Error(t, utils.UnmarshalBSON(raw, &eager))
 	}
 	for _, object := range []interface{}{nil, bson.D{}} {
 		raw := lazyFixture(t, "i", object, nil)
@@ -196,7 +200,7 @@ func TestParseRawUpdateAndMutation(t *testing.T) {
 	log.Object = nil
 	encoded, err = bson.Marshal(log)
 	require.NoError(t, err)
-	require.Equal(t, bsontype.Null, bson.Raw(encoded).Lookup("o").Type)
+	require.Equal(t, bson.TypeNull, bson.Raw(encoded).Lookup("o").Type)
 }
 
 func TestParseRawLookupDoesNotDescendIntoArrays(t *testing.T) {
@@ -220,7 +224,7 @@ func TestParseRawGatherAndIndexValues(t *testing.T) {
 		require.Nil(t, log.Object)
 		gathered, err := GatherApplyOps([]*PartialLog{log})
 		require.NoError(t, err)
-		require.Equal(t, log.objectRaw, bson.Raw(gathered.Raw).Lookup("o", "applyOps").Array().Index(0).Value().Document().Lookup("o").Document())
+		require.Equal(t, log.objectRaw, bson.Raw(gathered.Raw).Lookup("o", "applyOps").Array().Index(0).Document().Lookup("o").Document())
 	}
 }
 
@@ -275,9 +279,9 @@ func TestParseRawDepthLimit(t *testing.T) {
 				}
 				var value interface{} = doc
 				if kind == "array" {
-					value = bson.RawValue{Type: bsontype.Array, Value: doc}
+					value = bson.RawValue{Type: bson.TypeArray, Value: doc}
 				} else if kind == "scope" {
-					value = primitive.CodeWithScope{Code: "return x", Scope: doc}
+					value = bson.CodeWithScope{Code: "return x", Scope: doc}
 				}
 				raw, err := bson.Marshal(bson.D{{"0", value}})
 				require.NoError(t, err)

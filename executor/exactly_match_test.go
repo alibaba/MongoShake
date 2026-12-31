@@ -1,10 +1,10 @@
 package executor
 
 import (
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 // A BSON null is a legitimate unique-index value. Two nulls must compare equal,
@@ -31,12 +31,12 @@ func TestExactlyMatchKindsAndValues(t *testing.T) {
 	assert.True(t, ExactlyMatch([]byte{1, 2}, []byte{1, 2}))
 	assert.False(t, ExactlyMatch([]byte{1, 2}, []byte{1, 3}))
 
-	assert.True(t, ExactlyMatch(primitive.Binary{Data: []byte{9}}, primitive.Binary{Data: []byte{9}}))
-	assert.False(t, ExactlyMatch(primitive.Binary{Data: []byte{9}}, primitive.Binary{Data: []byte{8}}))
+	assert.True(t, ExactlyMatch(bson.Binary{Data: []byte{9}}, bson.Binary{Data: []byte{9}}))
+	assert.False(t, ExactlyMatch(bson.Binary{Data: []byte{9}}, bson.Binary{Data: []byte{8}}))
 
-	ts := primitive.Timestamp{T: 100, I: 2}
-	assert.True(t, ExactlyMatch(ts, primitive.Timestamp{T: 100, I: 2}))
-	assert.False(t, ExactlyMatch(ts, primitive.Timestamp{T: 100, I: 3}))
+	ts := bson.Timestamp{T: 100, I: 2}
+	assert.True(t, ExactlyMatch(ts, bson.Timestamp{T: 100, I: 2}))
+	assert.False(t, ExactlyMatch(ts, bson.Timestamp{T: 100, I: 3}))
 
 	assert.True(t, ExactlyMatch([]interface{}{float64(1), float64(2)}, []interface{}{float64(1), float64(2)}))
 	assert.False(t, ExactlyMatch([]interface{}{float64(1), float64(2)}, []interface{}{float64(1)}))
@@ -48,4 +48,22 @@ func TestExactlyMatchKindsAndValues(t *testing.T) {
 	assert.True(t, ExactlyMatch(int32(1), int32(2)))
 	assert.True(t, ExactlyMatch(float64(1), float64(1)))
 	assert.False(t, ExactlyMatch(float64(1), float64(2)))
+}
+
+func TestExactlyMatchBsonM(t *testing.T) {
+	assert.True(t, ExactlyMatch(bson.M{"a": "x", "b": "y"}, bson.M{"a": "x", "b": "y"}))
+	assert.False(t, ExactlyMatch(bson.M{"a": "x"}, bson.M{"a": "z"}))
+
+	// The unnamed map form still matches callers that build documents by hand.
+	assert.True(t, ExactlyMatch(bson.M{"a": "x"}, map[string]interface{}{"a": "x"}))
+	assert.False(t, ExactlyMatch(bson.M{"a": "x"}, map[string]interface{}{"a": "z"}))
+
+	// Nested documents recurse.
+	assert.True(t, ExactlyMatch(bson.M{"p": bson.M{"city": "hz"}}, bson.M{"p": bson.M{"city": "hz"}}))
+	assert.False(t, ExactlyMatch(bson.M{"p": bson.M{"city": "hz"}}, bson.M{"p": bson.M{"city": "bj"}}))
+
+	// Only the first operand's keys are visited: extra second-operand keys are
+	// ignored, while a key missing from second fails against nil.
+	assert.True(t, ExactlyMatch(bson.M{"a": "x"}, bson.M{"a": "x", "b": "y"}))
+	assert.False(t, ExactlyMatch(bson.M{"a": "x", "b": "y"}, bson.M{"a": "x"}))
 }

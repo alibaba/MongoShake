@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io/ioutil"
 
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/x/mongo/driver/connstring"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 )
 
 // MongoTLSConfig carries the configured TLS identity and CA bundle for one
