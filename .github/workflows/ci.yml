@@ -14,7 +14,7 @@ name: ci
 
 on:
   push:
-    branches: [develop, master]
+    branches: [develop, master, support/driver-v1]
   pull_request:
 
 # Queue time dominates everything else here: the first run of this workflow sat
